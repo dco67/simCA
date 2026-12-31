@@ -1,0 +1,308 @@
+# ACS — Interprétation des cartes {#sec-acs-interp}
+
+```{r}
+#| label: setup
+#| include: false
+source("_setup.R")
+data(HairEyeColor)
+tab <- margin.table(HairEyeColor, c(1,2))
+res_ca <- CA(tab, ncp=4, graph=FALSE)
+eig_m  <- as.matrix(get_eigenvalue(res_ca))
+pct    <- round(as.numeric(eig_m[,2]), 1)
+```
+
+## Les quatre questions de l'interprétation
+
+Pour interpréter une carte des correspondances, il faut répondre à quatre questions dans l'ordre :
+
+1. **Le plan est-il de bonne qualité ?** — % d'inertie expliqué
+2. **Quelles modalités définissent les axes ?** — contributions absolues
+3. **Quelles modalités sont bien représentées ?** — cos²
+4. **Quelles associations lit-on sur la carte ?** — proximités
+
+## Question 1 — Qualité du plan
+
+Le **pourcentage d'inertie** expliqué par le plan Dim.$k_1$ × Dim.$k_2$ indique quelle fraction de la structure totale est visible :
+
+$$\tau_{k_1} + \tau_{k_2} = \frac{\lambda_{k_1} + \lambda_{k_2}}{\phi^2} \times 100$$
+
+::: {.callout-note icon=false}
+## 📘 Rappel des termes
+- $\tau_k$ : pourcentage d'inertie expliqué par l'axe $k$ (analogue au % de variance en ACP)
+- $\lambda_k$ : valeur propre de l'axe $k$ — mesure l'inertie portée par cet axe
+- $\phi^2 = \chi^2/N$ : inertie totale — dispersion globale des profils autour du profil moyen
+- $\phi^2 = \sum_k \lambda_k$ : la somme des valeurs propres reconstitue l'inertie totale
+:::
+
+::: {.callout-note icon=false}
+## 🖥️ Dans simCA
+Ces valeurs sont disponibles dans **🔬 Analyse → Valeurs propres** : le tableau des valeurs propres et le scree plot donnent $\lambda_k$, $\tau_k$ et le % cumulé.
+:::
+
+```{r}
+#| label: qualite-plan
+pct2 <- pct[1] + pct[2]
+qualite <- if(pct2 >= 80) "excellente" else if(pct2 >= 60) "bonne" else if(pct2 >= 40) "acceptable" else "insuffisante"
+cat(sprintf("Plan Dim.1 × Dim.2 : %.1f%% — qualité %s\n", pct2, qualite))
+```
+
+::: {.callout-tip}
+## Seuils indicatifs
+
+| % Inertie expliqué | Qualité du plan |
+|--------------------|-----------------|
+| ≥ 80% | Excellent — le plan suffit |
+| 60–80% | Bon — interprétation fiable |
+| 40–60% | Acceptable — examiner les axes suivants |
+| < 40% | Insuffisant — ne pas surinterprèter |
+:::
+
+Pour HairEyeColor, `r round(pct2,1)`% — la structure est quasi-entièrement dans le premier plan.
+
+## Question 2 — Contributions absolues
+
+La **contribution absolue** de la ligne $i$ à l'axe $k$ mesure sa part dans la construction de cet axe :
+
+$$ctr_{ik} = \frac{f_{i\cdot} F_{ik}^2}{\lambda_k} \times 100$$ {#eq-contrib-abs}
+
+Elle vérifie $\sum_i ctr_{ik} = 100$ pour chaque axe. Une modalité avec $ctr_{ik} > 100/I$ contribue plus que la moyenne.
+
+::: {.callout-note icon=false}
+## 📘 Rappel des termes
+- $f_{i\cdot} = n_{i\cdot}/N$ : masse (poids) de la ligne $i$ — sa fréquence marginale relative
+- $F_{ik}$ : coordonnée principale de la ligne $i$ sur l'axe $k$ (voir @sec-acs-theorie)
+- $\lambda_k$ : valeur propre de l'axe $k$
+- Le seuil $100/I$ est la contribution moyenne : toute ligne au-dessus a une influence supérieure à la moyenne
+:::
+
+::: {.callout-note icon=false}
+## 🖥️ Dans simCA
+Contributions absolues disponibles dans **🔬 Analyse → Contributions** : tableau et graphiques en barres avec la ligne de seuil $100/I$.
+:::
+
+```{r}
+#| label: contributions
+cat("Contributions absolues — Lignes (%):\n")
+round(res_ca$row$contrib, 2)
+cat("\nContributions absolues — Colonnes (%):\n")
+round(res_ca$col$contrib, 2)
+```
+
+```{r}
+#| label: fig-contrib
+#| fig-cap: "Contributions absolues à Dim.1 et Dim.2 — HairEyeColor. La ligne pointillée représente la contribution moyenne (25% pour 4 modalités)."
+#| fig-width: 10
+#| fig-height: 4
+
+p1 <- fviz_contrib(res_ca, choice="row", axes=1, top=10) +
+  labs(title="Cheveux — Dim.1") + theme_minimal(base_size=11)
+p2 <- fviz_contrib(res_ca, choice="col", axes=1, top=10) +
+  labs(title="Yeux — Dim.1") + theme_minimal(base_size=11)
+p1 + p2
+```
+
+**Lecture :** Blond (66%) et Black (25%) définissent quasi-exclusivement Dim.1 côté cheveux. Blue (59%) et Brown (27%) la définissent côté yeux. La Dim.1 est un **axe de pigmentation** : blond/bleu d'un côté, noir/brun de l'autre.
+
+## Question 3 — Qualité de représentation (cos²)
+
+Le **cos²** mesure quelle fraction de la distance d'une modalité à l'origine est capturée par les axes retenus :
+
+$$\cos^2_{ik} = \frac{F_{ik}^2}{\sum_{k'=1}^{K} F_{ik'}^2}$$ {#eq-cos2}
+
+Il vérifie $\sum_k \cos^2_{ik} = 1$. Sur le plan Dim.1 × Dim.2 :
+
+$$\cos^2_i(\text{plan}) = \cos^2_{i1} + \cos^2_{i2}$$
+
+::: {.callout-note icon=false}
+## 📘 Rappel des termes
+- $F_{ik}$ : coordonnée principale de la modalité $i$ sur l'axe $k$
+- $\sum_{k'} F_{ik'}^2$ : somme des carrés sur **tous** les axes — représente la distance totale à l'origine au carré
+- Le cos² vaut 1 si la modalité est parfaitement représentée sur les axes retenus, 0 si elle est entièrement invisible sur ces axes
+- Sur un plan à 2 axes : cos²(plan) = cos²(Dim.1) + cos²(Dim.2) — si cette somme est < 0.5, la position de la modalité sur la carte est peu fiable
+:::
+
+::: {.callout-note icon=false}
+## 🖥️ Dans simCA
+Les cos² sont disponibles dans **🔬 Analyse → Contributions**, onglet cos². L'interprétation automatique dans **📖 Interprétation** signale les modalités mal représentées avec l'icône ⚠️ ou ❓.
+:::
+
+```{r}
+#| label: cos2
+cat("cos² lignes :\n")
+round(res_ca$row$cos2, 3)
+cat("\ncos² colonnes :\n")
+round(res_ca$col$cos2, 3)
+```
+
+```{r}
+#| label: fig-cos2
+#| fig-cap: "Qualité de représentation (cos²) sur le plan Dim.1 × Dim.2. Les points au-dessus de 0.5 sont bien représentés."
+
+fviz_cos2(res_ca, choice="row", axes=c(1,2)) +
+  labs(title="cos² Cheveux — plan Dim.1 × Dim.2") +
+  theme_minimal(base_size=12)
+```
+
+::: {.callout-warning}
+## Attention aux modalités mal représentées
+
+Une modalité avec cos² < 0.5 sur le plan retenu est **mal représentée** : sa position sur la carte ne reflète pas fidèlement sa distance au profil moyen. Interpréter sa position avec prudence, voire l'ignorer.
+
+**Red** (cheveux roux) a un cos² de seulement `r round(res_ca$row$cos2["Red",1] + res_ca$row$cos2["Red",2], 2)` sur le plan Dim.1 × Dim.2 — sa position sur la carte est peu fiable.
+:::
+
+## Question 4 — Lire les proximités
+
+Maintenant que les axes sont interprétés et les qualités vérifiées, on peut lire les associations sur la carte.
+
+### Règles fondamentales
+
+::: {.callout-note}
+## Règles de lecture d'une carte de correspondances
+
+**Règle 1 — Proximité ligne-colonne :** Un point-ligne proche d'un point-colonne indique que cette combinaison est **surreprésentée** par rapport à l'indépendance.
+
+**Règle 2 — Éloignement ligne-colonne :** Un point-ligne éloigné d'un point-colonne indique que cette combinaison est **sous-représentée**.
+
+**Règle 3 — Proximité à l'origine :** Une modalité proche de l'origine a un profil proche du profil moyen — peu discriminante.
+
+**Règle 4 — Distances intra-nuage :** Les distances entre deux points-lignes (ou deux points-colonnes) sont directement interprétables comme dissimilarités de profils.
+
+**Règle 5 — Distances inter-nuages :** Sur une **carte symétrique**, les distances entre un point-ligne et un point-colonne ne sont pas directement interprétables. Utiliser la règle barycentriqe ou passer à une carte asymétrique.
+:::
+
+```{r}
+#| label: fig-carte-annotee
+#| fig-cap: "Carte annotée — HairEyeColor. La taille des points est proportionnelle au cos² : les grands points sont bien représentés sur ce plan."
+
+row_c <- as.data.frame(res_ca$row$coord[,1:2])
+col_c <- as.data.frame(res_ca$col$coord[,1:2])
+names(row_c) <- names(col_c) <- c("x","y")
+
+df_r <- data.frame(row_c, label=rownames(row_c), type="Cheveux",
+                   cos2=rowSums(res_ca$row$cos2[,1:2]))
+df_c <- data.frame(col_c, label=rownames(col_c), type="Yeux",
+                   cos2=rowSums(res_ca$col$cos2[,1:2]))
+df   <- rbind(df_r, df_c)
+
+ggplot(df, aes(x=x, y=y, color=type)) +
+  geom_hline(yintercept=0, linetype="dashed", color=col_gris, linewidth=0.4) +
+  geom_vline(xintercept=0, linetype="dashed", color=col_gris, linewidth=0.4) +
+  geom_point(aes(size=cos2), alpha=0.85) +
+  ggrepel::geom_text_repel(aes(label=label), size=3.8, fontface="bold",
+                            max.overlaps=20) +
+  scale_color_manual(values=c(Cheveux=col_bleu, Yeux=col_rouge)) +
+  scale_size_continuous(range=c(2,6), name="cos²") +
+  labs(x=paste0("Dim.1 — pigmentation (",pct[1],"%)"),
+       y=paste0("Dim.2 (",pct[2],"%)"),
+       color=NULL,
+       title="Carte ACS — HairEyeColor",
+       subtitle="Taille des points proportionnelle au cos²") +
+  annotate("text", x=0.8, y=-0.1,
+           label="Blond + Blue\n(surreprésentation)", size=2.8,
+           color=col_vert, fontface="italic") +
+  annotate("text", x=-0.5, y=-0.05,
+           label="Black + Brown\n(surreprésentation)", size=2.8,
+           color=col_rouge, fontface="italic")
+```
+
+::: {.callout-note icon=false}
+## 🖥️ Dans simCA
+La carte est disponible dans **📈 Visualisations → Carte ACS**. Le type de carte (symétrique / asymétrique) se choisit dans le sidebar. La taille des points peut être ajustée par cos² en activant l'option correspondante.
+:::
+
+### Interprétation substantielle
+
+La carte révèle trois structures :
+
+**Dim.1 — Gradient de pigmentation :** À droite, les cheveux blonds et les yeux bleus forment un pôle "pigmentation faible". À gauche, les cheveux noirs et les yeux bruns forment un pôle "pigmentation forte". C'est l'association génétique attendue entre les gènes de pigmentation des cheveux et des yeux.
+
+**Dim.2 — Contraste roux/autres :** La deuxième dimension sépare les cheveux roux (haut) des autres couleurs. Cette dimension est moins fiable (6.2% seulement) et Red a un cos² faible — à interpréter avec précaution.
+
+**Centre :** Hazel (yeux noisette) et Brown (cheveux bruns) sont proches de l'origine — leurs profils sont proches du profil moyen.
+
+## Interprétation d'une carte asymétrique
+
+Sur la **carte asymétrique** (lignes en coordonnées principales), on peut appliquer la règle barycentriqe directement :
+
+```{r}
+#| label: fig-asymetrique
+#| fig-cap: "Carte asymétrique (lignes en coord. principales) — HairEyeColor. La règle barycentriqe s'applique directement : chaque ligne est au barycentre des colonnes selon son profil."
+
+lam1 <- as.numeric(eig_m[1,1])
+lam2 <- as.numeric(eig_m[2,1])
+Gs <- data.frame(
+  x=col_c[,1]/sqrt(lam1),
+  y=col_c[,2]/sqrt(lam2),
+  label=rownames(col_c), type="Yeux (standard)")
+
+df_asym <- rbind(
+  data.frame(row_c, label=rownames(row_c), type="Cheveux (principal)"),
+  Gs)
+
+ggplot(df_asym, aes(x=x, y=y, color=type)) +
+  geom_hline(yintercept=0, linetype="dashed", color=col_gris, linewidth=0.4) +
+  geom_vline(xintercept=0, linetype="dashed", color=col_gris, linewidth=0.4) +
+  geom_point(size=3.5, alpha=0.85) +
+  ggrepel::geom_text_repel(aes(label=label), size=3.5, max.overlaps=20) +
+  scale_color_manual(values=c("Cheveux (principal)"=col_bleu,
+                               "Yeux (standard)"=col_rouge)) +
+  labs(x=paste0("Dim.1 (",pct[1],"%)"), y=paste0("Dim.2 (",pct[2],"%)"),
+       color=NULL, title="Carte asymétrique — lignes en coord. principales")
+```
+
+::: {.callout-note icon=false}
+## 🖥️ Application — Maîtriser les cartes
+
+1. Avec **Fumeurs × Département**, lancez l'ACS
+2. Dans **📈 Visualisations**, commencez par la carte **symétrique**
+3. Identifiez les pôles de chaque axe (sidebar : axes 1 et 2)
+4. Passez à la carte **asymétrique (lignes principales)** : la structure change-t-elle ?
+5. Dans **🔬 Analyse → Contributions** : vérifiez que votre interprétation des axes est confirmée
+6. Vérifiez les cos² : y a-t-il des modalités mal représentées ?
+:::
+
+## Résumé
+
+L'interprétation d'une carte ACS suit quatre étapes :
+
+| Étape | Question | Outil | Dans simCA |
+|-------|----------|-------|------------|
+| 1 | Qualité du plan ? | % inertie expliquée | 🔬 Analyse → Valeurs propres |
+| 2 | Qui définit les axes ? | Contributions absolues > 100/I | 🔬 Analyse → Contributions |
+| 3 | Qui est bien représenté ? | cos² > 0.5 | 🔬 Analyse → Contributions |
+| 4 | Quelles associations ? | Proximités (règles 1–5) | 📈 Visualisations |
+
+## Exercices
+
+**Exercice 4.1.** Pour les données **Fumeurs × Département** (accessibles dans l'application), tracez la carte et répondez aux quatre questions d'interprétation. Complétez le tableau suivant :
+
+| Axe | % Inertie | Modalités influentes | Pôle + | Pôle − | Nom proposé |
+|-----|-----------|---------------------|--------|--------|-------------|
+| Dim.1 | | | | | |
+| Dim.2 | | | | | |
+
+**Exercice 4.2.** Créez un tableau $3 \times 3$ avec les profils suivants :
+- L1 : (0.7, 0.2, 0.1), L2 : (0.1, 0.7, 0.2), L3 : (0.2, 0.1, 0.7)
+
+Avant de lancer l'ACS, prédisez la structure de la carte. Vérifiez avec R.
+
+::: {.callout-caution collapse="true"}
+## Solution — Exercice 4.2
+
+```{r}
+#| label: sol42
+# Construire le tableau depuis les profils
+profs <- matrix(c(0.7,0.2,0.1, 0.1,0.7,0.2, 0.2,0.1,0.7),
+                nrow=3, byrow=TRUE)
+# Masses lignes uniformes, N=300
+tab_ex <- round(profs * 100)
+dimnames(tab_ex) <- list(paste0("L",1:3), paste0("C",1:3))
+res_ex <- CA(tab_ex, ncp=2, graph=FALSE)
+fviz_ca_biplot(res_ex, repel=TRUE) +
+  labs(title="Tableau à structure diagonale") +
+  theme_minimal(base_size=12)
+```
+
+La structure diagonale se traduit par trois groupes bien séparés : L1 associé à C1, L2 à C2, L3 à C3. C'est exactement ce que prédit la relation barycentriqe.
+:::

@@ -1,0 +1,234 @@
+# Géométrie et distance du χ² {#sec-geometrie}
+
+```{r}
+#| label: setup
+#| include: false
+source("_setup.R")
+```
+
+## Les profils : objets fondamentaux de l'AC
+
+L'analyse des correspondances ne travaille pas directement sur les effectifs $n_{ij}$, mais sur les **profils** — les distributions conditionnelles de chaque ligne ou colonne.
+
+### Profils lignes et profils colonnes
+
+Pour un tableau $I \times J$ de fréquences $f_{ij} = n_{ij}/N$ :
+
+- Le **profil-ligne** $i$ est le vecteur $r_i = (f_{ij}/f_{i\cdot})_{j=1,\ldots,J}$, la distribution des colonnes pour la ligne $i$.
+- Le **profil-colonne** $j$ est le vecteur $c_j = (f_{ij}/f_{\cdot j})_{i=1,\ldots,I}$, la distribution des lignes pour la colonne $j$.
+- Le **profil moyen** (profil de la marge) $\bar{r} = (f_{\cdot j})_j$ est ce qu'on observerait sous l'indépendance.
+
+```{r}
+#| label: profils-exemple
+data(HairEyeColor)
+tab <- margin.table(HairEyeColor, c(1,2))
+cat("Tableau Cheveux × Yeux :\n")
+tab
+cat("\nProfils lignes (% par couleur d'yeux pour chaque couleur de cheveux) :\n")
+round(prop.table(tab, 1)*100, 1)
+cat("\nProfil moyen (distribution marginale des yeux) :\n")
+round(prop.table(margin.table(tab, 2))*100, 1)
+```
+
+Le profil des cheveux **Blond** (71% yeux bleus) est très différent du profil **Noir** (68% yeux bruns). L'AC mesure et visualise ces différences.
+
+### Pourquoi les profils et non les effectifs ?
+
+Considérez deux lignes avec des effectifs très différents : 1000 Blond et 100 Noir. Si on comparait les effectifs bruts, Blond dominerait artificiellement l'analyse. En travaillant sur les profils (proportions), on compare les **distributions relatives** — indépendamment des marges.
+
+C'est l'un des avantages fondamentaux de l'AC : elle est **invariante par rapport aux masses marginales**. On peut comparer des groupes de tailles très différentes.
+
+## La distance du χ²
+
+L'AC mesure la distance entre profils par la **distance du χ²** (ou distance pondérée), qui tient compte des fréquences marginales.
+
+### Définition
+
+La distance du χ² entre les profils-lignes $i$ et $i'$ est :
+
+$$d^2_{\chi^2}(i, i') = \sum_{j=1}^{J} \frac{1}{f_{\cdot j}} \left(\frac{f_{ij}}{f_{i\cdot}} - \frac{f_{i'j}}{f_{i'\cdot}}\right)^2$$ {#eq-dist-chi2}
+
+Le terme $1/f_{\cdot j}$ est essentiel : il **pondère les écarts par l'inverse de la fréquence marginale**. Une modalité rare (petit $f_{\cdot j}$) reçoit un poids plus grand — son écart est plus discriminant. Une modalité très fréquente reçoit un poids faible.
+
+### Pourquoi cette pondération ?
+
+Intuitivement : si 80% de l'échantillon a les yeux bruns, un écart de 10% sur "yeux bruns" est moins surprenant qu'un écart de 10% sur "yeux verts" (5% de l'échantillon). La distance du χ² rend justice à la rareté.
+
+```{r}
+#| label: dist-chi2-calcul
+# Distance du χ² entre profils-lignes Blond et Noir
+prof_r <- prop.table(tab, 1)
+marg_c <- prop.table(margin.table(tab, 2))
+
+d2_blond_noir <- sum((1/marg_c) * (prof_r["Blond",] - prof_r["Black",])^2)
+cat(sprintf("Distance χ² (Blond, Noir) = %.4f\n", sqrt(d2_blond_noir)))
+
+d2_blond_brun <- sum((1/marg_c) * (prof_r["Blond",] - prof_r["Brown",])^2)
+cat(sprintf("Distance χ² (Blond, Brun) = %.4f\n", sqrt(d2_blond_brun)))
+
+d2_noir_brun <- sum((1/marg_c) * (prof_r["Black",] - prof_r["Brown",])^2)
+cat(sprintf("Distance χ² (Noir, Brun)  = %.4f\n", sqrt(d2_noir_brun)))
+```
+
+Blond est beaucoup plus éloigné de Noir que de Brun — ce que la carte des correspondances confirmera visuellement.
+
+### Propriété d'équivalence distributionnelle
+
+La distance du χ² possède une propriété remarquable : si deux colonnes ont des profils identiques, on peut les fusionner sans changer les distances entre lignes. C'est l'**équivalence distributionnelle** — l'AC est insensible aux regroupements de modalités à distributions identiques.
+
+## L'inertie totale
+
+L'**inertie totale** $\phi^2$ mesure la dispersion globale des profils autour du profil moyen. C'est l'analogue de la variance totale en ACP.
+
+$$\phi^2 = \sum_{i=1}^{I} f_{i\cdot} \cdot d^2_{\chi^2}(i, \bar{r}) = \frac{\chi^2}{N}$$ {#eq-inertie}
+
+où $\chi^2$ est la statistique du khi-deux de Pearson et $N$ l'effectif total.
+
+```{r}
+#| label: inertie
+chi2_t <- chisq.test(tab, correct=FALSE)
+phi2   <- chi2_t$statistic / sum(tab)
+cat(sprintf("chi2 = %.2f, N = %d\n", chi2_t$statistic, sum(tab)))
+cat(sprintf("Inertie totale phi2 = chi2/N = %.4f\n", phi2))
+cat(sprintf("p-value : %.2e\n", chi2_t$p.value))
+```
+
+Une inertie de `r round(phi2, 4)` avec un χ² très significatif confirme que les associations entre couleurs de cheveux et d'yeux sont très fortes.
+
+### Interprétation de l'inertie
+
+::: {.callout-note}
+## Valeurs typiques d'inertie
+
+L'inertie n'a pas d'unité naturelle. Des repères indicatifs :
+
+- $\phi^2 < 0.05$ : association faible
+- $0.05 \leq \phi^2 < 0.20$ : association modérée
+- $\phi^2 \geq 0.20$ : association forte
+
+Pour HairEyeColor, $\phi^2 \approx$ `r round(phi2, 3)` — association très forte, cohérente avec la génétique de la pigmentation.
+:::
+
+## Géométrie de la norme du χ²
+
+Chaque profil-ligne $r_i$ peut être vu comme un point dans un espace à $J$ dimensions, muni de la norme du χ² (metrique $D_c^{-1}$ où $D_c = \text{diag}(f_{\cdot j})$).
+
+De même, chaque profil-colonne $c_j$ est un point dans un espace à $I$ dimensions muni de la norme du χ² pour les colonnes.
+
+L'AC cherche les **sous-espaces de faible dimension** qui préservent au mieux ces distances. C'est la décomposition en valeurs singulières (SVD) appliquée à la matrice des résidus standardisés.
+
+```{r}
+#| label: fig-nuages-profils
+#| fig-cap: "Nuages de profils lignes et colonnes — HairEyeColor (deux premières dimensions). La couleur des points indique le groupe (cheveux ou yeux)."
+
+res_ca <- CA(tab, ncp=4, graph=FALSE)
+
+# Extraire coordonnées
+row_c <- as.data.frame(res_ca$row$coord)
+col_c <- as.data.frame(res_ca$col$coord)
+eig   <- as.matrix(get_eigenvalue(res_ca))
+pct   <- round(as.numeric(eig[,2]), 1)
+
+df_r <- data.frame(x=row_c[,1], y=row_c[,2],
+                   label=rownames(row_c), type="Cheveux")
+df_c <- data.frame(x=col_c[,1], y=col_c[,2],
+                   label=rownames(col_c), type="Yeux")
+df   <- rbind(df_r, df_c)
+
+ggplot(df, aes(x=x, y=y, color=type)) +
+  geom_hline(yintercept=0, linetype="dashed", color=col_gris, linewidth=0.5) +
+  geom_vline(xintercept=0, linetype="dashed", color=col_gris, linewidth=0.5) +
+  geom_point(size=4, alpha=0.85) +
+  ggrepel::geom_text_repel(aes(label=label), size=3.5,
+                            max.overlaps=20) +
+  scale_color_manual(values=c(Cheveux=col_bleu, Yeux=col_rouge)) +
+  labs(x=paste0("Dim.1 (", pct[1], "%)"),
+       y=paste0("Dim.2 (", pct[2], "%)"),
+       color=NULL,
+       title="Carte des correspondances — HairEyeColor") +
+  theme(legend.position="bottom")
+```
+
+La structure est immédiatement lisible : **Blond** et **Blue** sont proches (yeux bleus associés aux cheveux blonds), **Black** et **Brown (yeux)** sont proches (yeux bruns associés aux cheveux noirs). Les deux nuages s'organisent selon un gradient de pigmentation.
+
+## Le profil moyen et l'origine
+
+Le **profil moyen** (vecteur des fréquences marginales) est projeté à l'**origine** du repère factoriel. Un point proche de l'origine a un profil proche du profil moyen : il n'est pas très discriminant. Un point éloigné de l'origine a un profil atypique — il contribue fortement à l'inertie.
+
+```{r}
+#| label: dist-origine
+cat("Distances à l'origine (sur le plan Dim.1 × Dim.2) :\n")
+dist_r <- sqrt(rowSums(row_c[,1:2]^2))
+dist_c <- sqrt(rowSums(col_c[,1:2]^2))
+cat("\nCouleurs de cheveux :\n")
+print(round(sort(dist_r, decreasing=TRUE), 4))
+cat("\nCouleurs d'yeux :\n")
+print(round(sort(dist_c, decreasing=TRUE), 4))
+```
+
+**Blond** est la couleur de cheveux la plus éloignée de l'origine — profil le plus atypique (très forte surreprésentation des yeux bleus). **Hazel** (yeux noisette) est la plus proche de l'origine — profil le plus proche du profil moyen.
+
+::: {.callout-note icon=false}
+## 🖥️ Application — Explorer la géométrie
+
+1. Chargez **HairEyeColor** dans l'application
+2. Dans 📊 **Données → Profils lignes** : lisez les pourcentages
+3. Identifiez le profil-ligne le plus différent du profil moyen
+4. Dans 📈 **Visualisations → Nuage lignes** : ce profil est-il le plus éloigné de l'origine ?
+5. Chargez maintenant **Fumeurs × Département** et recommencez l'exercice
+:::
+
+## Résumé
+
+- L'AC travaille sur les **profils** (distributions conditionnelles), pas les effectifs bruts.
+- La **distance du χ²** mesure la dissimilarité entre profils, pondérée par l'inverse des fréquences marginales : les modalités rares sont plus discriminantes.
+- L'**inertie totale** $\phi^2 = \chi^2/N$ mesure la dispersion globale des profils.
+- Le **profil moyen** correspond à l'origine du repère — les modalités proches de l'origine sont peu discriminantes.
+- L'AC cherche les sous-espaces qui **préservent au mieux les distances du χ²**.
+
+## Exercices
+
+**Exercice 2.1.** Pour les données `Titanic` (Classe × Survie), calculez les profils-lignes et identifiez la classe dont le profil est le plus différent du profil moyen. Vérifiez votre réponse en calculant les distances du χ².
+
+```{r}
+#| label: exo21
+data(Titanic)
+tab_tit <- margin.table(Titanic, c(1,4))
+cat("Tableau Classe × Survie :\n"); tab_tit
+cat("\nProfils lignes :\n")
+round(prop.table(tab_tit, 1)*100, 1)
+```
+
+::: {.callout-caution collapse="true"}
+## Solution — Exercice 2.1
+
+```{r}
+#| label: sol21
+marg_c_tit <- prop.table(margin.table(tab_tit, 2))
+prof_r_tit <- prop.table(tab_tit, 1)
+
+dist_orig <- sapply(rownames(tab_tit), function(i) {
+  sqrt(sum((1/marg_c_tit) * (prof_r_tit[i,] - marg_c_tit)^2))
+})
+cat("Distances au profil moyen :\n")
+print(round(sort(dist_orig, decreasing=TRUE), 4))
+```
+
+La 1ère classe est la plus éloignée du profil moyen — avec un taux de survie de 63%, très supérieur au taux global de 32%. Les équipages ont le profil le plus proche de la moyenne.
+:::
+
+**Exercice 2.2.** Montrez algébriquement que si deux colonnes $j$ et $j'$ ont des profils identiques ($r_i^{(j)} = r_i^{(j')}$ pour tout $i$), la distance du χ² entre n'importe quelle paire de lignes reste inchangée après fusion de ces deux colonnes.
+
+::: {.callout-caution collapse="true"}
+## Solution — Exercice 2.2
+
+Si $f_{ij}/f_{i\cdot} = f_{ij'}/f_{i'\cdot}$ pour tout $i$, alors la contribution des colonnes $j$ et $j'$ à la distance entre lignes $i$ et $i'$ est :
+
+$$\frac{1}{f_{\cdot j}}\left(r_i^{(j)} - r_{i'}^{(j)}\right)^2 + \frac{1}{f_{\cdot j'}}\left(r_i^{(j')} - r_{i'}^{(j')}\right)^2$$
+
+Après fusion en une colonne $j^*$ avec $f_{\cdot j^*} = f_{\cdot j} + f_{\cdot j'}$ et profil identique $r^{(j^*)}$, la contribution devient :
+
+$$\frac{1}{f_{\cdot j^*}}\left(r_i^{(j^*)} - r_{i'}^{(j^*)}\right)^2 = \frac{1}{f_{\cdot j}+f_{\cdot j'}}\left(r_i^{(j)} - r_{i'}^{(j)}\right)^2 \cdot \left(\frac{f_{\cdot j}+f_{\cdot j'}}{f_{\cdot j}}\right)^2$$
+
+On vérifie que la somme des deux contributions est égale à la contribution de la colonne fusionnée — d'où l'équivalence distributionnelle. $\square$
+:::

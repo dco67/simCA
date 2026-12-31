@@ -1,0 +1,439 @@
+---
+title: "Analyse des Correspondances — Rapport"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    number_sections: true
+    fig_width: 8
+    fig_height: 6
+params:
+  res:          NULL
+  dat:          NULL
+  mode_ca:      "acs"
+  axe1:         1
+  axe2:         2
+  source_nom:   ""
+  source_ref:   ""
+  type_carte:   "symetrique"
+---
+
+```{r setup, include=FALSE}
+# Réinitialisation complète avant rendu
+if (exists("dev.cur") && dev.cur() > 1) try(dev.off(), silent=TRUE)
+try(graphics.off(), silent=TRUE)
+
+knitr::opts_chunk$set(
+  echo      = FALSE,
+  warning   = FALSE,
+  message   = FALSE,
+  fig.align = "center",
+  dev       = "png"
+)
+library(FactoMineR)
+library(factoextra)
+library(knitr)
+library(kableExtra)
+
+res <- if (is.character(params$res)) readRDS(params$res) else params$res
+dat <- if (is.character(params$dat)) readRDS(params$dat) else params$dat
+
+mode_ca    <- params$mode_ca
+axe1       <- params$axe1
+axe2       <- params$axe2
+type_carte <- params$type_carte
+est_acs    <- (mode_ca == "acs")
+est_acm    <- (mode_ca == "acm")
+
+eig     <- get_eigenvalue(res)
+eig_mat <- as.matrix(eig)
+# Sécuriser : prendre la 2e colonne (% inertie) quelle que soit sa structure
+pct_raw <- tryCatch(as.numeric(eig_mat[, 2]), error=function(e) rep(NA, nrow(eig_mat)))
+pct     <- round(pct_raw, 1)
+# Nommer pour accès robuste par indice
+names(pct) <- seq_along(pct)
+pct2    <- round(sum(pct[as.character(c(axe1, axe2))], na.rm=TRUE), 1)
+
+ll_kable <- function(df, cap=NULL, ...) {
+  kable(df, caption=cap, booktabs=TRUE, digits=4, ...) |>
+    kable_styling(bootstrap_options=c("striped","hover","condensed"),
+                  full_width=FALSE, font_size=12)
+}
+```
+
+---
+
+> **Source :** `r params$source_nom`
+>
+> **Mode :** `r if(est_acs) "Analyse des Correspondances Simple (ACS)" else "Analyse des Correspondances Multiple (ACM)"`
+>
+> **Plan retenu :** Dim.`r axe1` x Dim.`r axe2`
+>
+> **Référence :** `r if(nzchar(params$source_ref)) params$source_ref else "—"`
+
+---
+
+# Apercu des données
+
+```{r apercu}
+if (est_acs && (is.matrix(dat) || is.data.frame(dat))) {
+  df_show <- as.data.frame(dat)
+  df_show[["Total ligne"]] <- rowSums(df_show)
+  df_show <- rbind(df_show, `Total colonne` = colSums(df_show))
+  ll_kable(df_show, cap="Tableau de contingence avec marges")
+} else if (est_acm && is.data.frame(dat)) {
+  cat(sprintf("N = %d individus, %d variables categorielles\n\n",
+              nrow(dat), ncol(dat)))
+}
+```
+
+```{r apercu-acm-vars, eval=est_acm, results='asis'}
+if (est_acm && is.data.frame(dat)) {
+  for (cn in names(dat)) {
+    freq <- table(dat[[cn]])
+    pct_v <- round(prop.table(freq)*100, 1)
+    df_v  <- data.frame(Modalite=names(freq), N=as.vector(freq),
+                        Pct=as.vector(pct_v), check.names=FALSE)
+    names(df_v)[3] <- "%"
+    cat(kable(df_v, caption=paste0("Distribution — ", cn),
+              booktabs=TRUE) |>
+      kable_styling(bootstrap_options=c("striped","condensed"),
+                    full_width=FALSE, font_size=12) |>
+      as.character())
+    cat("\n\n")
+  }
+}
+```
+
+# Valeurs propres et inertie
+
+```{r eigenvalues}
+eig_df <- data.frame(
+  Dimension      = paste0("Dim.", seq_len(nrow(eig_mat))),
+  `Valeur propre` = round(as.numeric(eig_mat[,1]), 5),
+  `% Inertie`     = round(as.numeric(eig_mat[,2]), 2),
+  `% Cumule`      = round(as.numeric(eig_mat[,3]), 2),
+  check.names=FALSE
+)
+ll_kable(eig_df, cap="Valeurs propres et variance expliquée")
+```
+
+Le plan Dim.`r axe1` x Dim.`r axe2` explique **`r pct2`%** de l'inertie totale.
+
+```{r screeplot, fig.cap="Scree plot — Inertie expliquée par dimension"}
+fviz_screeplot(res, addlabels=TRUE, ylim=c(0, 100)) +
+  labs(title="Scree plot", x="Dimension", y="% Inertie") +
+  theme_minimal(base_size=12)
+```
+
+# Carte des correspondances
+
+```{r carte}
+if (est_acs) {
+  map_type <- switch(type_carte,
+    symetrique         = "biplot",
+    asymetrique_lignes = "rowprincipal",
+    asymetrique_cols   = "colprincipal",
+    "biplot")
+  print(
+    fviz_ca_biplot(res, axes=c(axe1, axe2), map=map_type,
+                   repel=TRUE, title="Carte ACS") +
+    theme_minimal(base_size=12)
+  )
+} else {
+  print(
+    fviz_mca_biplot(res, axes=c(axe1, axe2),
+                    repel=TRUE, alpha.ind=0.3,
+                    title="Carte ACM") +
+    theme_minimal(base_size=12)
+  )
+}
+```
+
+## Nuage des lignes / modalités
+
+```{r nuage-lignes-mods}
+if (est_acs) {
+  print(
+    fviz_ca_row(res, axes=c(axe1, axe2), repel=TRUE,
+                title="Nuage des points-lignes") +
+    theme_minimal(base_size=12)
+  )
+} else {
+  print(
+    fviz_mca_var(res, axes=c(axe1, axe2), repel=TRUE,
+                 col.var="contrib",
+                 gradient.cols=c("#00AFBB","#E7B800","#FC4E07"),
+                 title="Nuage des modalités (couleur = contribution)") +
+    theme_minimal(base_size=12)
+  )
+}
+```
+
+## Nuage des colonnes / individus
+
+```{r nuage-cols-ind}
+if (est_acs) {
+  print(
+    fviz_ca_col(res, axes=c(axe1, axe2), repel=TRUE,
+                title="Nuage des points-colonnes") +
+    theme_minimal(base_size=12)
+  )
+} else {
+  print(
+    fviz_mca_ind(res, axes=c(axe1, axe2),
+                 geom="point", alpha=0.4,
+                 title="Nuage des individus") +
+    theme_minimal(base_size=12)
+  )
+}
+```
+
+# Contributions absolues
+
+## Dimension `r axe1`
+
+```{r contrib-dim1}
+if (est_acs) {
+  print(
+    fviz_contrib(res, choice="row", axes=axe1, top=15) +
+    labs(title=paste0("Contributions Dim.", axe1, " — Lignes")) +
+    theme_minimal(base_size=12)
+  )
+  print(
+    fviz_contrib(res, choice="col", axes=axe1, top=15) +
+    labs(title=paste0("Contributions Dim.", axe1, " — Colonnes")) +
+    theme_minimal(base_size=12)
+  )
+} else {
+  print(
+    fviz_contrib(res, choice="var", axes=axe1, top=15) +
+    labs(title=paste0("Contributions Dim.", axe1, " — Modalités")) +
+    theme_minimal(base_size=12)
+  )
+}
+```
+
+## Dimension `r axe2`
+
+```{r contrib-dim2}
+if (est_acs) {
+  print(
+    fviz_contrib(res, choice="row", axes=axe2, top=15) +
+    labs(title=paste0("Contributions Dim.", axe2, " — Lignes")) +
+    theme_minimal(base_size=12)
+  )
+  print(
+    fviz_contrib(res, choice="col", axes=axe2, top=15) +
+    labs(title=paste0("Contributions Dim.", axe2, " — Colonnes")) +
+    theme_minimal(base_size=12)
+  )
+} else {
+  print(
+    fviz_contrib(res, choice="var", axes=axe2, top=15) +
+    labs(title=paste0("Contributions Dim.", axe2, " — Modalités")) +
+    theme_minimal(base_size=12)
+  )
+}
+```
+
+# Qualité de représentation (cos²)
+
+```{r cos2}
+if (est_acs) {
+  print(
+    fviz_cos2(res, choice="row", axes=c(axe1,axe2), top=15) +
+    labs(title=paste0("cos² Lignes — Dim.", axe1, "+", axe2)) +
+    theme_minimal(base_size=12)
+  )
+  print(
+    fviz_cos2(res, choice="col", axes=c(axe1,axe2), top=15) +
+    labs(title=paste0("cos² Colonnes — Dim.", axe1, "+", axe2)) +
+    theme_minimal(base_size=12)
+  )
+} else {
+  print(
+    fviz_cos2(res, choice="var", axes=c(axe1,axe2), top=15) +
+    labs(title=paste0("cos² Modalités — Dim.", axe1, "+", axe2)) +
+    theme_minimal(base_size=12)
+  )
+}
+```
+
+# Tableaux des coordonnées
+
+```{r coordonnees}
+if (est_acs) {
+  coord_r <- round(as.data.frame(get_ca_row(res)$coord), 4)
+  coord_c <- round(as.data.frame(get_ca_col(res)$coord), 4)
+  ll_kable(coord_r, cap="Coordonnées — Lignes")
+} else {
+  coord_m <- round(as.data.frame(res$var$coord), 4)
+  ll_kable(coord_m, cap="Coordonnées — Modalités")
+}
+```
+
+```{r coordonnees-cols, eval=est_acs}
+ll_kable(coord_c, cap="Coordonnées — Colonnes")
+```
+
+# Synthèse d'interprétation
+
+```{r synthese, results='asis'}
+eig_tot  <- sum(as.numeric(eig_mat[,1]))
+qualite  <- if (pct2 >= 70) "excellente" else if (pct2 >= 50) "acceptable" else "insuffisante"
+mode_lbl <- if (est_acs) "ACS" else "ACM"
+
+cat("## Indices globaux\n\n")
+cat(paste0("- **Inertie totale :** ",
+    if (est_acs) round(eig_tot, 4) else "voir valeurs propres ci-dessus",
+    "\n"))
+cat(paste0("- **Qualité du plan :** ", pct2, "% — representation ", qualite, "\n"))
+cat(paste0("- **Axes retenus :** Dim.", axe1, " (", pct[axe1], "%) et Dim.",
+           axe2, " (", pct[axe2], "%)\n\n"))
+
+cat("## Règles de lecture\n\n")
+if (est_acs) {
+  cat("- Un point-ligne proche d'un point-colonne indique une surrepresentation",
+      "de cette combinaison par rapport a l'independance.\n")
+  cat("- Les modalités contribuant > 1/I (lignes) ou 1/J (colonnes) définissent l'axe.\n")
+  cat("- cos² < 0.5 : modalité mal représentée sur ce plan — interpréter avec prudence.\n")
+  cat("- Dans une carte asymetrique, seul le nuage en coordonnees principales",
+      "peut etre interprete directement.\n")
+} else {
+  cat("- Deux modalités proches sont souvent observées chez les mêmes individus.\n")
+  cat("- Les modalités proches de l'origine sont fréquentes et peu discriminantes.\n")
+  cat("- Seuil de Kaiser modifie : retenir les axes avec valeur propre > 1/Q2.\n")
+  cat("- L'inertie modifiee de Benzecri corrige le gonflement artificiel de l'ACM.\n")
+}
+```
+
+# Interprétation automatique des axes
+
+```{r interp-auto, results='asis'}
+# ── Interprétation via dimdesc() ──────────────────────────────
+afficher_dim <- function(d, label) {
+  if (is.null(d) || !is.data.frame(d) || nrow(d) == 0) {
+    cat("  *Aucune modalité significative (p < .05)*
+
+")
+    return(invisible(NULL))
+  }
+  num_c <- sapply(d, is.numeric)
+  d_n   <- d[, num_c, drop=FALSE]
+  if (ncol(d_n) == 0) return(invisible(NULL))
+  est   <- if ("Estimate" %in% names(d_n)) "Estimate" else names(d_n)[1]
+  pv    <- if ("p.value"  %in% names(d_n)) "p.value"  else names(d_n)[ncol(d_n)]
+  pos   <- rownames(d_n)[d_n[[est]] > 0]
+  neg   <- rownames(d_n)[d_n[[est]] < 0]
+  cat(label, "
+
+")
+  cat("- **Pôle +** :", if (length(pos)) paste(pos, collapse=", ") else "—", "
+")
+  cat("- **Pôle −** :", if (length(neg)) paste(neg, collapse=", ") else "—", "
+
+")
+}
+
+desc <- tryCatch(
+  dimdesc(res, axes=c(axe1, axe2), proba=0.05),
+  error=function(e) NULL)
+
+cat(sprintf("**Plan Dim.%d × Dim.%d** | Qualité : **%.1f%%** d'inertie expliquée
+
+",
+    axe1, axe2, pct2))
+
+for (ax in c(axe1, axe2)) {
+  cat(sprintf("### Dimension %d (%.1f%%)
+
+", ax, as.numeric(pct[as.character(ax)])))
+
+  if (is.null(desc)) {
+    # Fallback si dimdesc échoue : contributions manuelles
+    if (mode_ca == "acs") {
+      rows <- get_ca_row(res); cols <- get_ca_col(res)
+      cv_r <- rows$coord[, ax]; ck_r <- rows$contrib[, ax]; cs_r <- rows$cos2[, ax]
+      cv_c <- cols$coord[, ax]; ck_c <- cols$contrib[, ax]; cs_c <- cols$cos2[, ax]
+      seuil_r <- 100/length(cv_r); seuil_c <- 100/length(cv_c)
+      inf_r <- names(ck_r)[ck_r > seuil_r]
+      inf_c <- names(ck_c)[ck_c > seuil_c]
+      cat("**Lignes influentes :**
+
+")
+      cat("- Pôle + :", paste(inf_r[cv_r[inf_r] > 0], collapse=", "), "
+")
+      cat("- Pôle − :", paste(inf_r[cv_r[inf_r] < 0], collapse=", "), "
+
+")
+      cat("**Colonnes influentes :**
+
+")
+      cat("- Pôle + :", paste(inf_c[cv_c[inf_c] > 0], collapse=", "), "
+")
+      cat("- Pôle − :", paste(inf_c[cv_c[inf_c] < 0], collapse=", "), "
+
+")
+    } else {
+      vm <- res$var$coord[, ax]; vk <- res$var$contrib[, ax]
+      seuil <- 100/length(vm)
+      inf <- names(vk)[vk > seuil]
+      cat("**Modalités influentes :**
+
+")
+      cat("- Pôle + :", paste(inf[vm[inf] > 0], collapse=", "), "
+")
+      cat("- Pôle − :", paste(inf[vm[inf] < 0], collapse=", "), "
+
+")
+    }
+  } else {
+    d <- desc[[ax]]
+    if (mode_ca == "acs") {
+      afficher_dim(d$row, "**Lignes :**")
+      afficher_dim(d$col, "**Colonnes :**")
+    } else {
+      afficher_dim(d$category, "**Modalités :**")
+    }
+  }
+  cat("---
+
+")
+}
+```
+
+```{r interp-qualite, results='asis'}
+qualite_msg <- ifelse(pct2 >= 80, "excellente",
+               ifelse(pct2 >= 60, "bonne",
+               ifelse(pct2 >= 40, "acceptable", "insuffisante")))
+cat(sprintf("**Qualité du plan :** %s (%.1f%% expliqué)
+
+", qualite_msg, pct2))
+if (pct2 < 50) {
+  cat("> ⚠️ Attention : moins de 50% de l'inertie est visible sur ce plan.")
+  cat(" Examinez les axes supplémentaires avant de conclure.
+
+")
+}
+cat("**Rappel des 3 étapes d'interprétation :**
+
+")
+cat("1. **Qui contribue ?** — modalités avec contribution > 100/K
+")
+cat("2. **Qui s'oppose ?** — pôles positif et négatif parmi les influents
+")
+cat("3. **Quel thème ?** — un concept commun à toute l'opposition
+
+")
+cat("> Vérifiez le cos² : modalité avec cos² < 0.3 = mal représentée sur ce plan.
+")
+```
+
+---
+
+*Rapport généré par l'application simCorresp — [dcstats.org](https://dcstats.org)*
+
+*Packages : FactoMineR `r packageVersion("FactoMineR")`, factoextra `r packageVersion("factoextra")`, R `r getRversion()`*

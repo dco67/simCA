@@ -1,0 +1,21 @@
+# R / RStudio / Quarto
+.Rproj.user/
+.Rhistory
+.RData
+.Ruserdata
+.quarto/
+_book/
+_freeze/
+_cache/
+*_cache/
+site_libs/
+*_files/
+rsconnect/
+app_cache/
+
+# Sauvegardes et documents de travail
+BACKUP/
+_historique/
+*.bak
+*.OLD
+*.zip

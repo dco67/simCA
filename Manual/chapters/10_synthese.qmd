@@ -1,0 +1,419 @@
+# Exercices de synthèse {#sec-synthese}
+
+```{r}
+#| label: setup
+#| include: false
+source("_setup.R")
+```
+
+Ce chapitre propose six exercices intégrateurs couvrant l'ensemble du manuel. Chaque exercice mobilise plusieurs compétences : préparation des données, analyse complète, interprétation substantielle et sens critique.
+
+---
+
+## Exercice S1 — Titanic : classe sociale et survie
+
+### Données
+
+```{r}
+#| label: s1-data
+data(Titanic)
+tab_tit <- margin.table(Titanic, c(1,4))
+cat("Tableau Classe × Survie :\n")
+addmargins(tab_tit)
+```
+
+### Questions
+
+**S1.1.** Calculez l'inertie totale. Combien d'axes factoriels sont possibles ? Pourquoi ?
+
+**S1.2.** Effectuez l'ACS. Quel pourcentage d'inertie Dim.1 explique-t-elle ?
+
+**S1.3.** Sur la carte, identifiez quelle classe est la plus associée à la survie. Vérifiez en calculant les OR.
+
+**S1.4.** Ajoutez la variable **Sexe** comme variable supplémentaire dans le tableau. Sa position sur la carte correspond-elle à ce que vous savez historiquement du naufrage du Titanic ?
+
+::: {.callout-caution collapse="true"}
+## Solution — S1
+
+```{r}
+#| label: s1-sol
+# S1.1
+chi2_t <- chisq.test(tab_tit, correct=FALSE)
+phi2_t <- chi2_t$statistic / sum(tab_tit)
+K_max  <- min(nrow(tab_tit), ncol(tab_tit)) - 1
+cat(sprintf("S1.1 — phi2=%.4f, K_max=%d (min(4,2)-1=1)\n", phi2_t, K_max))
+cat("  Un seul axe possible : tableau 4×2\n\n")
+
+# S1.2
+res_tit <- CA(tab_tit, ncp=3, graph=FALSE)
+eig_tit <- as.matrix(get_eigenvalue(res_tit))
+cat(sprintf("S1.2 — Dim.1 : %.1f%% d'inertie (100%% car K_max=1)\n",
+    as.numeric(eig_tit[1,2])))
+
+# S1.3
+cat("\nS1.3 — Coordonnées des classes sur Dim.1 :\n")
+print(round(res_tit$row$coord, 4))
+cat("\nTaux de survie par classe :\n")
+print(round(prop.table(tab_tit,1)[,"Yes"]*100, 1))
+
+# S1.4 — Sexe supplémentaire
+tab_sex <- margin.table(Titanic, c(4,2))  # Survie × Sexe
+cat("\nS1.4 — Survie × Sexe :\n"); tab_sex
+cat("Les femmes survivent à 73% vs 21% pour les hommes\n")
+cat("Sur la carte : 'Yes' serait proche de 'Female', 'No' proche de 'Male'\n")
+```
+:::
+
+---
+
+## Exercice S2 — GSS Religion × Race × Région
+
+### Données
+
+```{r}
+#| label: s2-data
+gss <- matrix(c(
+  1228,426,50,  462,24,22,  110,0,3,   84,42,18,
+  720,77,8,    268,15,0,    17,7,0,    10,3,0,
+  390,98,24,   80,4,0,      11,7,0,    8,4,1,
+  122,106,22,  20,3,0,      27,14,3,   18,7,2
+), nrow=4, byrow=TRUE,
+dimnames=list(
+  Région = c("NordEst","Sud","Midwest","Ouest"),
+  Confession_Race = c(
+    "Prot.Blanc","Prot.Noir","Prot.Autre",
+    "Cath.Blanc","Cath.Noir","Cath.Autre",
+    "Juif.Blanc","Juif.Noir","Juif.Autre",
+    "Autre.Blanc","Autre.Noir","Autre.Autre")
+))
+cat(sprintf("Tableau %d × %d\n", nrow(gss), ncol(gss)))
+```
+
+### Questions
+
+**S2.1.** Certaines cellules ont des effectifs nuls (ex. Juif.Noir). Comment traiter ce problème avant l'ACS ?
+
+**S2.2.** Effectuez l'ACS. Quel % d'inertie explique le plan Dim.1 × Dim.2 ?
+
+**S2.3.** Identifiez les associations géographiques et religieuses principales révélées par la carte.
+
+**S2.4.** Quelle modalité est la moins bien représentée sur le plan ? Pourquoi peut-elle poser un problème d'interprétation ?
+
+::: {.callout-caution collapse="true"}
+## Solution — S2
+
+```{r}
+#| label: s2-sol
+# S2.1
+gss_adj <- gss + 0.5  # Correction de continuité pour les zéros
+cat("S2.1 — Ajout de 0.5 aux cellules nulles\n\n")
+
+# S2.2
+res_gss <- CA(gss_adj, ncp=3, graph=FALSE)
+eig_gss <- as.matrix(get_eigenvalue(res_gss))
+pct_gss <- round(as.numeric(eig_gss[,2]),1)
+cat(sprintf("S2.2 — Plan Dim.1×Dim.2 : %.1f%%\n\n", pct_gss[1]+pct_gss[2]))
+
+# S2.3
+cat("S2.3 — Top contributions Dim.1 (colonnes) :\n")
+contrib_c1 <- sort(res_gss$col$contrib[,1], decreasing=TRUE)
+print(round(head(contrib_c1, 5), 2))
+
+# S2.4
+cat("\nS2.4 — cos² des colonnes sur plan Dim.1+Dim.2 :\n")
+cos2_plan <- rowSums(res_gss$col$cos2[,1:2])
+print(round(sort(cos2_plan)[1:3], 3))
+cat("La modalité avec le plus faible cos² est mal représentée\n")
+cat("→ sa position sur la carte est peu fiable, interpréter avec prudence\n")
+```
+:::
+
+---
+
+## Exercice S3 — ACM : mobilité sociale haïtienne (simulé)
+
+### Données
+
+```{r}
+#| label: s3-data
+set.seed(2024)
+N <- 400
+haiti_mob <- data.frame(
+  Region = sample(c("Urbaine","Rurale"), N, TRUE, c(0.4,0.6)),
+  Instruction = sample(c("Primaire","Secondaire","Superieur"), N, TRUE, c(0.55,0.35,0.10)),
+  Emploi = sample(c("Formel","Informel","Sans"), N, TRUE, c(0.20,0.55,0.25)),
+  Revenu = sample(c("Bas","Moyen","Élevé"), N, TRUE, c(0.60,0.30,0.10)),
+  Mobilite = sample(c("Ascendante","Stable","Descendante"), N, TRUE, c(0.25,0.55,0.20))
+)
+# Introduire des associations réalistes
+haiti_mob$Instruction <- ifelse(haiti_mob$Region=="Urbaine",
+  sample(c("Primaire","Secondaire","Superieur"), N, TRUE, c(0.30,0.50,0.20)),
+  sample(c("Primaire","Secondaire","Superieur"), N, TRUE, c(0.70,0.25,0.05)))
+for (cn in names(haiti_mob)) haiti_mob[[cn]] <- as.factor(haiti_mob[[cn]])
+cat(sprintf("N = %d individus, %d variables\n", nrow(haiti_mob), ncol(haiti_mob)))
+```
+
+### Questions
+
+**S3.1.** Appliquez la règle de Kaiser modifiée. Combien d'axes retenir ?
+
+**S3.2.** Calculez l'inertie corrigée de Benzécri pour les axes retenus.
+
+**S3.3.** Nommez les deux premiers axes à partir des contributions absolues.
+
+**S3.4.** Effectuez une classification HCPC en 3 groupes. Caractérisez chaque groupe par ses modalités surreprésentées.
+
+**S3.5.** Quelle variable contribue le moins à la structure générale ? Comment l'identifier ?
+
+::: {.callout-caution collapse="true"}
+## Solution — S3
+
+```{r}
+#| label: s3-sol
+res_mob <- MCA(haiti_mob, ncp=8, graph=FALSE)
+eig_mob <- as.matrix(get_eigenvalue(res_mob))
+Q_mob   <- ncol(haiti_mob)
+lambda_mob <- as.numeric(eig_mob[,1])
+seuil_mob  <- 1/Q_mob
+
+# S3.1
+n_ret_mob <- sum(lambda_mob > seuil_mob)
+cat(sprintf("S3.1 — Seuil Kaiser = 1/%d = %.4f\n", Q_mob, seuil_mob))
+cat(sprintf("  Axes retenus : %d\n\n", n_ret_mob))
+
+# S3.2
+lambda_ok_mob  <- lambda_mob[lambda_mob > seuil_mob]
+lambda_cor_mob <- ((Q_mob/(Q_mob-1))^2) * (lambda_ok_mob - 1/Q_mob)^2
+pct_cor_mob    <- round(lambda_cor_mob/sum(lambda_cor_mob)*100, 1)
+pct_cum_mob    <- cumsum(pct_cor_mob)
+cat("S3.2 — Inertie corrigée :\n")
+print(data.frame(Axe=paste0("Dim.",seq_along(pct_cor_mob)),
+                 Pct=pct_cor_mob, Cumul=pct_cum_mob))
+
+# S3.3
+cat("\nS3.3 — Top contributions Dim.1 :\n")
+print(round(sort(res_mob$var$contrib[,1], decreasing=TRUE)[1:5], 2))
+cat("Top contributions Dim.2 :\n")
+print(round(sort(res_mob$var$contrib[,2], decreasing=TRUE)[1:5], 2))
+
+# S3.4
+set.seed(42)
+res_hcpc_mob <- HCPC(res_mob, nb.clust=3, graph=FALSE, consol=TRUE)
+cat("\nS3.4 — Effectifs par cluster :\n")
+print(table(res_hcpc_mob$data.clust$clust))
+
+# S3.5
+contrib_var <- tapply(rowMeans(res_mob$var$contrib[,1:2]),
+                       sub("_.*","", rownames(res_mob$var$contrib)),
+                       mean)
+cat("\nS3.5 — Contribution moyenne par variable :\n")
+print(round(sort(contrib_var), 2))
+```
+:::
+
+---
+
+## Exercice S4 — Comparaison ACS et ACM
+
+### Objectif
+
+Montrer que l'ACS d'un tableau de contingence bivariée et l'ACM du tableau individus × 2 variables donnent des **résultats identiques** pour les coordonnées des modalités.
+
+```{r}
+#| label: s4-data
+data("Arthritis", package="vcd")
+# Tableau de contingence
+tab_arth <- xtabs(~ Treatment + Improved, data=Arthritis)
+# Data frame individus × variables
+dat_arth <- Arthritis[, c("Treatment","Improved")]
+for (cn in names(dat_arth)) dat_arth[[cn]] <- as.factor(dat_arth[[cn]])
+```
+
+### Questions
+
+**S4.1.** Effectuez l'ACS du tableau `tab_arth` et l'ACM du data frame `dat_arth`. Comparez les coordonnées des modalités.
+
+**S4.2.** Y a-t-il une différence dans les valeurs propres ? Expliquez.
+
+**S4.3.** Quelle implication pratique cela a-t-il sur le choix de la méthode ?
+
+::: {.callout-caution collapse="true"}
+## Solution — S4
+
+```{r}
+#| label: s4-sol
+# ACS du tableau
+res_acs_a <- CA(tab_arth, ncp=2, graph=FALSE)
+# ACM du data frame
+res_acm_a <- MCA(dat_arth, ncp=2, graph=FALSE)
+
+cat("S4.1 — Coordonnées ACS (colonnes = Improved) :\n")
+print(round(res_acs_a$col$coord, 4))
+cat("\nCoordonnées ACM (modalités Improved) :\n")
+print(round(res_acm_a$var$coord[grep("Improved", rownames(res_acm_a$var$coord)),], 4))
+
+cat("\nS4.2 — Valeurs propres ACS :", round(as.numeric(as.matrix(get_eigenvalue(res_acs_a))[,1]),4))
+cat("\nValeurs propres ACM :", round(as.numeric(as.matrix(get_eigenvalue(res_acm_a))[,1]),4))
+cat("\n\nLes valeurs propres ACS = VP ACM × facteur de correction\n")
+
+cat("\nS4.3 — L'ACS et l'ACM donnent les mêmes cartes pour les modalités\n")
+cat("  mais l'ACM ajoute les coordonnées des individus.\n")
+cat("  Choisir ACS si l'on dispose d'un tableau de contingence agrégé,\n")
+cat("  ACM si l'on dispose des données individuelles.\n")
+```
+:::
+
+---
+
+## Exercice S5 — Profilage d'enquête : santé en Haïti (simulé)
+
+### Données
+
+Enquête simulée sur 600 ménages haïtiens, 5 variables : accès à l'eau potable, type de logement, niveau d'instruction du chef de ménage, département, et accès aux soins de santé.
+
+```{r}
+#| label: s5-data
+set.seed(3101)
+N5 <- 600
+haiti_sante <- data.frame(
+  Eau       = sample(c("Potable","NonPotable"), N5, TRUE, c(0.35,0.65)),
+  Logement  = sample(c("Dur","SemiDur","Precaire"), N5, TRUE, c(0.20,0.35,0.45)),
+  Instruction = sample(c("Aucune","Primaire","Secondaire","Superieur"),
+                        N5, TRUE, c(0.25,0.40,0.28,0.07)),
+  Departement = sample(c("Ouest","Reste"), N5, TRUE, c(0.40,0.60)),
+  Soins      = sample(c("Accès","SansAccès"), N5, TRUE, c(0.40,0.60))
+)
+# Associations réalistes
+haiti_sante$Eau   <- ifelse(haiti_sante$Logement=="Dur",
+  sample(c("Potable","NonPotable"),N5,TRUE,c(0.70,0.30)),
+  sample(c("Potable","NonPotable"),N5,TRUE,c(0.20,0.80)))
+haiti_sante$Soins <- ifelse(haiti_sante$Instruction=="Superieur",
+  sample(c("Accès","SansAccès"),N5,TRUE,c(0.75,0.25)),
+  sample(c("Accès","SansAccès"),N5,TRUE,c(0.35,0.65)))
+for (cn in names(haiti_sante)) haiti_sante[[cn]] <- as.factor(haiti_sante[[cn]])
+cat(sprintf("N = %d ménages, %d variables\n", N5, ncol(haiti_sante)))
+```
+
+### Questions
+
+**S5.1.** Effectuez l'ACM complète. Combien d'axes retenir selon Kaiser ?
+
+**S5.2.** Nommez les axes à partir des contributions. Y a-t-il un gradient de capital économique et social ?
+
+**S5.3.** Superposez les individus sur la carte. La distribution est-elle continue ou bimodale ?
+
+**S5.4.** Effectuez la HCPC. Quel profil de ménage est le plus vulnérable selon la carte ?
+
+**S5.5.** Discussion : en quoi l'ACM est-elle préférable à une série de χ² bivariés pour cette enquête ?
+
+::: {.callout-caution collapse="true"}
+## Solution — S5
+
+```{r}
+#| label: s5-sol
+res_hs <- MCA(haiti_sante, ncp=6, graph=FALSE)
+eig_hs <- as.matrix(get_eigenvalue(res_hs))
+Q_hs   <- ncol(haiti_sante)
+lam_hs <- as.numeric(eig_hs[,1])
+n_ret_hs <- sum(lam_hs > 1/Q_hs)
+cat(sprintf("S5.1 — Axes retenus (lambda>1/%d=%.3f) : %d\n\n",
+    Q_hs, 1/Q_hs, n_ret_hs))
+
+cat("S5.2 — Pôles Dim.1 :\n")
+vm_hs <- res_hs$var$coord
+seuil_ctr <- 100/nrow(vm_hs)
+d1_pos <- names(sort(vm_hs[,1], decreasing=TRUE)[1:4])
+d1_neg <- names(sort(vm_hs[,1])[1:4])
+cat("  + :", paste(d1_pos, collapse=", "), "\n")
+cat("  - :", paste(d1_neg, collapse=", "), "\n")
+cat("  → Gradient capital économique/social : logement dur + eau potable\n")
+cat("    vs logement précaire + eau non potable\n\n")
+
+cat("S5.4 — Classification :\n")
+set.seed(42)
+res_hcpc_hs <- HCPC(res_hs, nb.clust=3, graph=FALSE, consol=TRUE)
+cat("Effectifs : "); print(table(res_hcpc_hs$data.clust$clust))
+cat("Le cluster avec Précaire+NonPotable+SansAccès est le plus vulnérable\n\n")
+
+cat("S5.5 — Avantages ACM vs χ² bivariés :\n")
+cat("  - ACM : vision globale de toutes les associations simultanément\n")
+cat("  - ACM : révèle des structures latentes non visibles par paires\n")
+cat("  - ACM : classe les individus par profil complet\n")
+cat("  - χ² : ne teste que deux variables à la fois, sans synthèse\n")
+cat("  - χ² : risque de comparaisons multiples\n")
+```
+:::
+
+---
+
+## Exercice S6 — Simulation et compréhension géométrique
+
+### Objectif
+
+Construire des tableaux avec des structures connues et vérifier que la carte les représente correctement.
+
+### Questions
+
+**S6.1.** Créez un tableau $4 \times 4$ avec une structure **diagonale parfaite** (L1→C1, L2→C2, L3→C3, L4→C4). Tracez la carte : où apparaissent les points ?
+
+**S6.2.** Créez un tableau où toutes les lignes ont le même profil. Que devient l'inertie totale ? Que représente la carte ?
+
+**S6.3.** Ajoutez progressivement du "bruit" au tableau diagonal de S6.1 (en mélangeant les profils). Observez comment la structure de la carte se dégrade.
+
+::: {.callout-caution collapse="true"}
+## Solution — S6
+
+```{r}
+#| label: s6-sol
+# S6.1 — Structure diagonale parfaite
+tab_diag <- diag(4) * 100 + 5
+dimnames(tab_diag) <- list(paste0("L",1:4), paste0("C",1:4))
+res_diag <- CA(tab_diag, ncp=3, graph=FALSE)
+cat("S6.1 — Inertie totale :", round(sum(as.numeric(as.matrix(get_eigenvalue(res_diag))[,1])),4))
+cat("\nLes 4 points forment un carré parfait dans l'espace factoriel\n")
+fviz_ca_biplot(res_diag, repel=TRUE) +
+  labs(title="Structure diagonale parfaite") + theme_minimal()
+
+# S6.2 — Profils identiques = indépendance
+tab_ind <- matrix(rep(c(10,20,30,40), 4), nrow=4, byrow=TRUE)
+dimnames(tab_ind) <- list(paste0("L",1:4), paste0("C",1:4))
+cat("\n\nS6.2 — Inertie totale (profils identiques) :",
+    round(chisq.test(tab_ind,correct=FALSE)$statistic/sum(tab_ind),6))
+cat("\nInertie ≈ 0 : tous les profils sont identiques au profil moyen\n")
+cat("La carte est un point unique à l'origine\n")
+
+# S6.3 — Bruit progressif
+cat("\n\nS6.3 — Inertie selon le niveau de bruit :\n")
+for (bruit in c(0, 0.1, 0.3, 0.5, 1.0)) {
+  tab_bruit <- tab_diag * (1-bruit) + matrix(5, 4, 4) * bruit
+  phi2_b <- chisq.test(tab_bruit, correct=FALSE)$statistic / sum(tab_bruit)
+  cat(sprintf("  bruit=%.1f : phi2=%.4f\n", bruit, phi2_b))
+}
+cat("→ Plus le bruit augmente, plus l'inertie diminue\n")
+cat("→ Les points convergent vers l'origine\n")
+```
+:::
+
+---
+
+## Tableau des compétences
+
+```{r}
+#| label: tbl-competences
+#| tbl-cap: "Compétences mobilisées par exercice"
+#| echo: false
+
+comp_tab <- data.frame(
+  Exercice = paste0("S", 1:6),
+  Données  = c("Titanic","GSS","Mobilité Haïti","Arthritis",
+                "Santé Haïti","Simulation"),
+  `Compétences principales` = c(
+    "ACS 4×2, éléments supplémentaires, OR",
+    "Cellules nulles, ACS 4×12, cos² faible",
+    "ACM 5 variables, Kaiser, Benzécri, HCPC",
+    "Équivalence ACS/ACM, valeurs propres",
+    "ACM enquête, gradient social, HCPC, interprétation",
+    "Géométrie, inertie, effet du bruit"),
+  check.names=FALSE)
+ca_kable(comp_tab)
+```

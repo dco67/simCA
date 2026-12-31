@@ -1,0 +1,172 @@
+# Appendice — Fondements mathématiques {#sec-appendice}
+
+```{r}
+#| label: setup
+#| include: false
+source("_setup.R")
+data(HairEyeColor)
+tab <- margin.table(HairEyeColor, c(1,2))
+```
+
+## La décomposition en valeurs singulières (SVD)
+
+### Définition
+
+Pour toute matrice réelle $\mathbf{A}$ de dimensions $m \times n$, il existe une décomposition :
+
+$$\mathbf{A} = \mathbf{U} \mathbf{\Delta} \mathbf{V}^\top$$
+
+où :
+
+- $\mathbf{U}$ ($m \times r$) : colonnes orthonormées, vecteurs singuliers gauches
+- $\mathbf{V}$ ($n \times r$) : colonnes orthonormées, vecteurs singuliers droits
+- $\mathbf{\Delta}$ ($r \times r$) : matrice diagonale de valeurs singulières $\delta_1 \geq \delta_2 \geq \ldots \geq \delta_r > 0$
+- $r = \text{rang}(\mathbf{A})$
+
+Les valeurs propres de $\mathbf{A}^\top\mathbf{A}$ sont $\lambda_k = \delta_k^2$.
+
+### SVD généralisée (GSVD)
+
+L'ACS utilise la SVD généralisée de la matrice $\mathbf{S}$ dans les métriques $\mathbf{D}_r$ (lignes) et $\mathbf{D}_c$ (colonnes). La GSVD cherche :
+
+$$\mathbf{S} = \mathbf{P} \mathbf{\Delta} \mathbf{Q}^\top \qquad \text{avec} \qquad \mathbf{P}^\top \mathbf{D}_r \mathbf{P} = \mathbf{Q}^\top \mathbf{D}_c \mathbf{Q} = \mathbf{I}$$
+
+Ce qui donne les coordonnées principales :
+
+$$\mathbf{F} = \mathbf{D}_r^{-1/2} \mathbf{P} \mathbf{\Delta} \qquad \mathbf{G} = \mathbf{D}_c^{-1/2} \mathbf{Q} \mathbf{\Delta}$$
+
+```{r}
+#| label: svd-verification
+# Vérification numérique de la SVD pour HairEyeColor
+f   <- tab / sum(tab)
+Dr  <- diag(rowSums(f))
+Dc  <- diag(colSums(f))
+r   <- rowSums(f); c_ <- colSums(f)
+
+# Matrice S des résidus standardisés
+S   <- diag(1/sqrt(r)) %*% (f - outer(r, c_)) %*% diag(1/sqrt(c_))
+
+# SVD
+svd_S <- svd(S)
+cat("Valeurs singulières :", round(svd_S$d, 5), "\n")
+cat("Valeurs propres (delta^2) :", round(svd_S$d^2, 5), "\n")
+
+# Vérification : sum(lambda) = phi2
+phi2 <- sum((tab - outer(rowSums(tab), colSums(tab))/sum(tab))^2 /
+             outer(rowSums(tab), colSums(tab))*sum(tab)) / sum(tab)
+cat(sprintf("phi2 (chi2/N) = %.5f\n", phi2))
+cat(sprintf("sum(lambda_k) = %.5f\n", sum(svd_S$d[-length(svd_S$d)]^2)))
+```
+
+## Structure algébrique de l'inertie
+
+### Décomposition de l'inertie par cellule
+
+L'inertie totale se décompose en contributions par cellule :
+
+$$\phi^2 = \sum_{i,j} \frac{(f_{ij} - f_{i\cdot}f_{\cdot j})^2}{f_{i\cdot}f_{\cdot j}}$$
+
+Chaque terme est le carré du résidu de Pearson standardisé divisé par $N$.
+
+### Décomposition par axe
+
+La SVD réalise une seconde décomposition — par axe :
+
+$$\phi^2 = \sum_{k=1}^{K} \lambda_k$$
+
+Et simultanément par modalité et par axe :
+
+$$f_{i\cdot} \sum_k F_{ik}^2 / \lambda_k = \sum_j f_{ij}/f_{i\cdot} \cdot (\text{résidu}_j)^2$$
+
+C'est le cos² total de la ligne $i$ (= 1 si tous les axes sont retenus).
+
+## Relation entre χ², inertie et ACS
+
+```{r}
+#| label: chi2-inertie
+res_ca <- CA(tab, ncp=3, graph=FALSE)
+chi2_p <- chisq.test(tab, correct=FALSE)
+
+# Reconstruction de chi2 depuis les valeurs propres
+lambda_k <- as.numeric(as.matrix(get_eigenvalue(res_ca))[,1])
+chi2_rec <- sum(lambda_k) * sum(tab)
+
+cat(sprintf("chi2 observé       : %.4f\n", chi2_p$statistic))
+cat(sprintf("chi2 reconstruit   : %.4f (= N * sum(lambda))\n", chi2_rec))
+cat(sprintf("Différence         : %.8f\n", abs(chi2_p$statistic - chi2_rec)))
+```
+
+## Coordonnées en détail
+
+### Formules complètes
+
+Pour l'axe $k$ :
+
+| Objet | Formule |
+|-------|---------|
+| Coord. principales lignes | $F_{ik} = \delta_k / \sqrt{f_{i\cdot}} \cdot u_{ik}$ |
+| Coord. principales colonnes | $G_{jk} = \delta_k / \sqrt{f_{\cdot j}} \cdot v_{jk}$ |
+| Coord. standard lignes | $\hat{F}_{ik} = F_{ik}/\delta_k$ |
+| Coord. standard colonnes | $\hat{G}_{jk} = G_{jk}/\delta_k$ |
+| Contribution ligne $i$ | $ctr_{ik} = f_{i\cdot} F_{ik}^2 / \lambda_k$ |
+| Contribution colonne $j$ | $ctr_{jk} = f_{\cdot j} G_{jk}^2 / \lambda_k$ |
+| cos² ligne $i$, axe $k$ | $\cos^2_{ik} = F_{ik}^2 / \sum_{k'} F_{ik'}^2$ |
+
+### Vérification numérique
+
+```{r}
+#| label: formules-verif
+# Extraire les composantes SVD
+U <- svd_S$u; V <- svd_S$v; D <- svd_S$d
+n_axes <- 3
+
+# Coordonnées principales lignes (formule manuelle)
+F_man <- diag(1/sqrt(r)) %*% U[,1:n_axes] %*% diag(D[1:n_axes])
+rownames(F_man) <- rownames(tab)
+
+cat("Coordonnées principales lignes (manuelles) :\n")
+round(F_man, 5)
+cat("\nCoordonnées principales lignes (FactoMineR) :\n")
+round(res_ca$row$coord, 5)
+cat("\nDifférence max :", round(max(abs(abs(F_man) - abs(res_ca$row$coord))), 8), "\n")
+```
+
+*(Les signes peuvent différer — le signe d'un axe est conventionnel.)*
+
+## ACM — Dérivation mathématique
+
+### Du tableau disjonctif au tableau de Burt
+
+Le tableau disjonctif $\mathbf{Z}$ ($n \times K$) vérifie :
+
+- Chaque ligne somme à $Q$ (une modalité par variable)
+- $\mathbf{Z}^\top \mathbf{Z} = \mathbf{B}$ (tableau de Burt)
+- $\mathbf{Z}\mathbf{1} = Q\mathbf{1}$ et $\mathbf{1}^\top\mathbf{Z} = \mathbf{n}$ (vecteur des effectifs marginaux)
+
+La fréquence relative de la modalité $m$ dans $\mathbf{Z}$ est $f_{\cdot m} = n_m / (nQ)$.
+
+### Équivalence ACS(Z) et ACS(B)
+
+Les vecteurs singuliers droits de $\mathbf{Z}$ et $\mathbf{B}$ sont identiques. Les valeurs propres vérifient $\lambda_k(\mathbf{B}) = \lambda_k(\mathbf{Z})^2$ — d'où le "gonflement" de l'inertie du tableau de Burt.
+
+### Dérivation de la correction de Benzécri
+
+L'inertie de $\mathbf{Z}$ se décompose en :
+
+- **Inertie "structurelle"** (due à l'organisation en blocs) : $1/Q$ par variable
+- **Inertie "réelle"** (associations entre variables) : $\lambda_k - 1/Q$ pour $\lambda_k > 1/Q$
+
+Benzécri a montré que la correction :
+$$\tilde{\lambda}_k = \left(\frac{Q}{Q-1}\right)^2 \left(\lambda_k - \frac{1}{Q}\right)^2$$
+élimine la composante structurelle et renormalise les valeurs propres. La démonstration complète est dans Benzécri (1979) et Greenacre & Blasius (2006).
+
+## Pour aller plus loin
+
+| Thème | Référence |
+|-------|-----------|
+| Théorie complète de l'AC | Benzécri (1973). *L'Analyse des Données* |
+| Exposé accessible anglophone | Greenacre (1984). *Theory and Applications of Correspondence Analysis* |
+| ACM et tableau de Burt | Le Roux & Rouanet (2004). *Geometric Data Analysis* |
+| Implémentation R | Nenadic & Greenacre (2007). *Journal of Statistical Software* |
+| Applications sociologiques | Bourdieu (1979). *La Distinction* |
+| Comparaison ACS/ACM/ACP | Abdi & Williams (2010). *WIREs Computational Statistics* |

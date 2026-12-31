@@ -1,0 +1,286 @@
+# ACS — Théorie et décomposition {#sec-acs-theorie}
+
+```{r}
+#| label: setup
+#| include: false
+source("_setup.R")
+data(HairEyeColor)
+tab <- margin.table(HairEyeColor, c(1,2))
+res_ca <- CA(tab, ncp=4, graph=FALSE)
+```
+
+## La décomposition en valeurs singulières
+
+Le cœur de l'ACS est la **décomposition en valeurs singulières** (SVD) de la matrice des résidus standardisés. Cette décomposition trouve les directions de variance maximale dans l'espace des profils.
+
+### La matrice des résidus standardisés
+
+On part du tableau de contingence $\mathbf{F}$ de fréquences relatives $f_{ij}$. On définit la matrice des résidus standardisés :
+
+$$\mathbf{S} = \mathbf{D}_r^{-1/2} \left(\mathbf{F} - \mathbf{r}\mathbf{c}^\top\right) \mathbf{D}_c^{-1/2}$$ {#eq-S}
+
+où :
+
+- $\mathbf{D}_r = \text{diag}(f_{i\cdot})$ : matrice diagonale des masses des lignes
+- $\mathbf{D}_c = \text{diag}(f_{\cdot j})$ : matrice diagonale des masses des colonnes
+- $\mathbf{r}\mathbf{c}^\top$ : tableau de l'indépendance ($r_i c_j = f_{i\cdot} f_{\cdot j}$)
+
+La cellule $(i,j)$ de $\mathbf{S}$ vaut :
+
+$$S_{ij} = \frac{f_{ij} - f_{i\cdot}f_{\cdot j}}{\sqrt{f_{i\cdot}f_{\cdot j}}} = \frac{n_{ij} - E_{ij}}{\sqrt{E_{ij}/N}}$$
+
+C'est exactement le **résidu de Pearson standardisé** du tableau de contingence, divisé par $\sqrt{N}$.
+
+::: {.callout-note}
+## Lien avec le χ²
+
+La somme des carrés des éléments de $\mathbf{S}$ est l'inertie totale :
+$$\|\mathbf{S}\|^2 = \sum_{i,j} S_{ij}^2 = \frac{\chi^2}{N} = \phi^2$$
+:::
+
+### La SVD et les valeurs propres
+
+La SVD de $\mathbf{S}$ donne :
+
+$$\mathbf{S} = \mathbf{U} \mathbf{\Delta} \mathbf{V}^\top$$
+
+où $\mathbf{U}$ ($I \times K$) et $\mathbf{V}$ ($J \times K$) sont orthogonales, et $\mathbf{\Delta} = \text{diag}(\delta_1, \ldots, \delta_K)$ contient les **valeurs singulières** $\delta_1 \geq \delta_2 \geq \ldots \geq \delta_K > 0$.
+
+Le nombre d'axes factoriels est $K = \min(I,J) - 1$.
+
+Les **valeurs propres** $\lambda_k = \delta_k^2$ vérifient :
+
+$$\sum_{k=1}^{K} \lambda_k = \phi^2$$
+
+Chaque valeur propre mesure la part d'inertie expliquée par l'axe $k$.
+
+```{r}
+#| label: vp-hec
+eig <- as.matrix(get_eigenvalue(res_ca))
+cat("Valeurs propres et inertie :\n")
+eig_df <- data.frame(
+  Axe        = paste0("Dim.", seq_len(nrow(eig))),
+  `lambda_k` = round(as.numeric(eig[,1]), 5),
+  `% Inertie`= round(as.numeric(eig[,2]), 2),
+  `% Cumulé` = round(as.numeric(eig[,3]), 2),
+  check.names=FALSE)
+ca_kable(eig_df)
+cat(sprintf("\nInertie totale : sum(lambda) = %.5f = chi2/N = %.5f\n",
+    sum(as.numeric(eig[,1])), chisq.test(tab,correct=FALSE)$statistic/sum(tab)))
+```
+
+## Les coordonnées factorielles
+
+### Coordonnées principales
+
+Les **coordonnées principales** des lignes sur l'axe $k$ sont :
+
+$$F_{ik} = \frac{1}{\sqrt{f_{i\cdot}}} u_{ik} \delta_k$$
+
+et celles des colonnes :
+
+$$G_{jk} = \frac{1}{\sqrt{f_{\cdot j}}} v_{jk} \delta_k$$
+
+Elles vérifient :
+
+$$\sum_i f_{i\cdot} F_{ik}^2 = \lambda_k \qquad \sum_j f_{\cdot j} G_{jk}^2 = \lambda_k$$
+
+La variance pondérée de chaque nuage vaut la valeur propre.
+
+### Coordonnées standard
+
+Les **coordonnées standard** sont les coordonnées principales divisées par $\sqrt{\lambda_k}$ :
+
+$$\hat{F}_{ik} = F_{ik}/\sqrt{\lambda_k} \qquad \hat{G}_{jk} = G_{jk}/\sqrt{\lambda_k}$$
+
+Elles vérifient $\sum_i f_{i\cdot} \hat{F}_{ik}^2 = \sum_j f_{\cdot j} \hat{G}_{jk}^2 = 1$.
+
+### Relation de transition (barycentrique)
+
+Une propriété fondamentale de l'ACS : les coordonnées principales d'un nuage sont les **barycentres pondérés** des coordonnées standard de l'autre nuage :
+
+$$F_{ik} = \frac{1}{\sqrt{\lambda_k}} \sum_j \frac{f_{ij}}{f_{i\cdot}} G_{jk} = \frac{1}{\sqrt{\lambda_k}} \sum_j r_{ij} G_{jk}$$ {#eq-transition-r}
+
+$$G_{jk} = \frac{1}{\sqrt{\lambda_k}} \sum_i \frac{f_{ij}}{f_{\cdot j}} F_{ik} = \frac{1}{\sqrt{\lambda_k}} \sum_i c_{ij} F_{ik}$$ {#eq-transition-c}
+
+**Interprétation :** la position d'une ligne sur la carte est le barycentre (pondéré par son profil) des positions des colonnes — et vice versa. C'est pourquoi deux modalités proches ont des profils similaires.
+
+```{r}
+#| label: verification-transition
+# Vérification de la relation de transition sur Dim.1
+F1 <- res_ca$row$coord[,1]
+G1_std <- res_ca$col$coord[,1] / sqrt(as.numeric(get_eigenvalue(res_ca)[1,1]))
+prof_r <- prop.table(tab, 1)
+lambda1 <- as.numeric(get_eigenvalue(res_ca)[1,1])
+
+F1_reconstruit <- (1/sqrt(lambda1)) * as.vector(prof_r %*% res_ca$col$coord[,1])
+cat("Vérification relation de transition — Dim.1 :\n")
+cat("F (calculé par CA)   :", round(F1, 4), "\n")
+cat("F (reconstruit)       :", round(F1_reconstruit, 4), "\n")
+cat("Différence maximale   :", round(max(abs(F1 - F1_reconstruit)), 8), "\n")
+```
+
+## Les différents types de cartes
+
+### Carte symétrique (biplot)
+
+Dans la **carte symétrique**, les deux nuages (lignes et colonnes) sont représentés en coordonnées principales. C'est la carte la plus courante, qui donne une vision équilibrée des deux nuages.
+
+**Limite :** les distances entre un point-ligne et un point-colonne ne sont pas directement interprétables comme des distances du χ² — elles appartiennent à des espaces métriques différents.
+
+### Cartes asymétriques
+
+Dans les cartes asymétriques, un nuage est en coordonnées principales et l'autre en coordonnées standard. Deux variantes :
+
+- **Lignes principales, colonnes standard** : les distances entre lignes sont exactement les distances du χ². La relation barycentriqe (@eq-transition-r) garantit qu'une ligne est proche des colonnes qui la caractérisent.
+- **Colonnes principales, lignes standard** : symétriquement, les distances entre colonnes sont exactes.
+
+```{r}
+#| label: fig-cartes-comparaison
+#| fig-cap: "Comparaison des cartes symétrique et asymétrique — HairEyeColor. Les positions relatives des points changent selon le type de carte."
+#| fig-width: 10
+#| fig-height: 4.5
+
+eig_m <- as.matrix(get_eigenvalue(res_ca))
+pct   <- round(as.numeric(eig_m[,2]), 1)
+lam1  <- as.numeric(eig_m[1,1])
+lam2  <- as.numeric(eig_m[2,1])
+
+# Coordonnées principales
+Fp <- as.data.frame(res_ca$row$coord[,1:2])
+Gp <- as.data.frame(res_ca$col$coord[,1:2])
+# Coordonnées standard
+Fs <- data.frame(Fp[,1]/sqrt(lam1), Fp[,2]/sqrt(lam2))
+Gs <- data.frame(Gp[,1]/sqrt(lam1), Gp[,2]/sqrt(lam2))
+names(Fp) <- names(Gp) <- names(Fs) <- names(Gs) <- c("x","y")
+
+mk_df <- function(r, c, type_r, type_c) rbind(
+  data.frame(x=r$x, y=r$y, label=rownames(r), type=type_r),
+  data.frame(x=c$x, y=c$y, label=rownames(c), type=type_c))
+
+df_sym  <- mk_df(Fp, Gp, "Cheveux (princ.)", "Yeux (princ.)")
+df_asym <- mk_df(Fp, Gs, "Cheveux (princ.)", "Yeux (stand.)")
+
+mk_p <- function(df, titre) {
+  ggplot(df, aes(x=x, y=y, color=type)) +
+    geom_hline(yintercept=0, linetype="dashed", color=col_gris, linewidth=0.4) +
+    geom_vline(xintercept=0, linetype="dashed", color=col_gris, linewidth=0.4) +
+    geom_point(size=3, alpha=0.85) +
+    ggrepel::geom_text_repel(aes(label=label), size=3, max.overlaps=15) +
+    scale_color_manual(values=c("Cheveux (princ.)"=col_bleu,
+                                 "Yeux (princ.)"=col_rouge,
+                                 "Yeux (stand.)"="#e67e22")) +
+    labs(x=paste0("Dim.1 (",pct[1],"%)"), y=paste0("Dim.2 (",pct[2],"%)"),
+         title=titre, color=NULL) + theme(legend.position="bottom")
+}
+
+mk_p(df_sym, "Symétrique") + mk_p(df_asym, "Asymétrique (cheveux princ.)")
+```
+
+::: {.callout-important}
+## Quelle carte choisir ?
+
+- **Carte symétrique** : pour une présentation équilibrée, quand on veut voir la structure globale des deux nuages simultanément.
+- **Carte asymétrique** : quand on veut comparer précisément les profils-lignes entre eux (utiliser "lignes en coord. principales"), ou comparer les profils-colonnes (utiliser "colonnes en coord. principales").
+- **Règle d'or** : ne jamais interpréter la distance entre un point-ligne et un point-colonne comme une distance directe sur une carte symétrique — utiliser la règle barycentriqe à la place.
+:::
+
+## Décomposition de l'inertie
+
+La décomposition de l'inertie totale en axes est analogue à la décomposition de la variance en ACP :
+
+$$\phi^2 = \sum_{k=1}^{K} \lambda_k$$
+
+Le **pourcentage d'inertie** expliqué par l'axe $k$ est :
+
+$$\tau_k = \frac{\lambda_k}{\phi^2} \times 100$$
+
+```{r}
+#| label: fig-scree-hec
+#| fig-cap: "Scree plot — HairEyeColor. La première dimension explique 87.8% de l'inertie totale."
+#| fig-height: 4
+
+fviz_screeplot(res_ca, addlabels=TRUE, ylim=c(0,100)) +
+  labs(title="Scree plot — HairEyeColor",
+       x="Dimension", y="% Inertie") +
+  theme_minimal(base_size=12)
+```
+
+Pour HairEyeColor, la première dimension explique presque toute l'inertie — l'association cheveux-yeux est essentiellement unidimensionnelle (un gradient de pigmentation).
+
+## Reconstruction du tableau
+
+Une propriété pédagogiquement importante : on peut **reconstruire** approximativement le tableau de fréquences à partir des $K'$ premiers axes ($K' < K$) :
+
+$$\hat{f}_{ij} \approx f_{i\cdot} f_{\cdot j} \left(1 + \sum_{k=1}^{K'} \hat{F}_{ik} \hat{G}_{jk}\right)$$
+
+Avec $K' = K$ (tous les axes), la reconstruction est exacte. Avec $K' = 1$ ou $2$, on obtient une approximation de rang faible — c'est l'essence de la carte des correspondances.
+
+```{r}
+#| label: reconstruction
+# Reconstruction à 2 axes
+F_std <- sweep(res_ca$row$coord[,1:2], 2, sqrt(as.numeric(eig_m[1:2,1])), "/")
+G_std <- sweep(res_ca$col$coord[,1:2], 2, sqrt(as.numeric(eig_m[1:2,1])), "/")
+marg_r <- prop.table(margin.table(tab,1))
+marg_c <- prop.table(margin.table(tab,2))
+f_obs  <- tab / sum(tab)
+f_ind  <- outer(marg_r, marg_c)
+f_hat2 <- f_ind * (1 + F_std %*% t(G_std))
+
+cat("Fréquences observées :\n"); round(f_obs, 4)
+cat("\nFréquences reconstruites (2 axes) :\n"); round(f_hat2, 4)
+cat("\nErreur max de reconstruction :", round(max(abs(f_obs - f_hat2)), 5), "\n")
+```
+
+::: {.callout-note icon=false}
+## 🖥️ Application — Explorer la décomposition
+
+1. Avec **HairEyeColor**, dans 🔬 **Analyse → Valeurs propres** :
+   - Notez que Dim.1 explique ~88% de l'inertie
+   - Que signifie cela pour le nombre d'axes à retenir ?
+2. Dans **Analyse → Contributions** : quelles modalités définissent Dim.1 ?
+3. Changez les axes en Dim.2 × Dim.3 dans le sidebar : la structure change-t-elle ?
+:::
+
+## Résumé
+
+- L'ACS décompose la matrice des **résidus standardisés** $\mathbf{S}$ via la SVD.
+- Les **valeurs propres** $\lambda_k = \delta_k^2$ mesurent l'inertie expliquée par chaque axe.
+- Les **coordonnées principales** $F_{ik}$, $G_{jk}$ sont les positions sur la carte.
+- La **relation de transition** garantit que chaque point est le barycentre des points de l'autre nuage.
+- La **carte symétrique** est la plus usuelle ; les cartes asymétriques sont plus rigoureuses pour comparer des distances intra-nuage.
+
+## Exercices
+
+**Exercice 3.1.** Vérifiez numériquement la relation de transition (@eq-transition-c) pour les colonnes de HairEyeColor sur la Dim.1.
+
+::: {.callout-caution collapse="true"}
+## Solution — Exercice 3.1
+
+```{r}
+#| label: sol31
+G1 <- res_ca$col$coord[,1]
+prof_c <- prop.table(tab, 2)
+G1_reconstruit <- (1/sqrt(lambda1)) * as.vector(t(prof_c) %*% res_ca$row$coord[,1])
+cat("G (calculé)    :", round(G1, 4), "\n")
+cat("G (reconstruit):", round(G1_reconstruit, 4), "\n")
+```
+:::
+
+**Exercice 3.2.** Pour les données `Titanic` (Classe × Survie), effectuez l'ACS complète. Quel % d'inertie explique la première dimension ? Pourquoi est-ce attendu pour un tableau 4 × 2 ?
+
+::: {.callout-caution collapse="true"}
+## Solution — Exercice 3.2
+
+```{r}
+#| label: sol32
+data(Titanic)
+tab_tit <- margin.table(Titanic, c(1,4))
+res_tit <- CA(tab_tit, ncp=3, graph=FALSE)
+eig_tit <- as.matrix(get_eigenvalue(res_tit))
+cat(sprintf("Dim.1 : %.1f%% d'inertie\n", as.numeric(eig_tit[1,2])))
+cat(sprintf("Nombre max d'axes : min(4,2)-1 = %d\n", min(4,2)-1))
+```
+
+Un tableau 4 × 2 a au maximum $\min(4,2)-1 = 1$ axe factoriel. Toute l'inertie est donc capturée par une seule dimension. La carte est une droite.
+:::

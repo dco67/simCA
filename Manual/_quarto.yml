@@ -1,0 +1,89 @@
+project:
+  type: book
+  output-dir: _book
+
+book:
+  sidebar:
+    header: "[🖥️ Ouvrir l’application](https://shiny.dcstats.org/simCA/){.lien-app target=\"_blank\" style=\"display: inline-block; font-size: 1.05rem; font-weight: 600; line-height: 1.4; padding: .45rem .8rem; border-radius: .4rem; background: #0a58ca; color: #fff; text-decoration: none;\"}"
+  title: "Analyse des Correspondances"
+  subtitle: "Simple et Multiple — Théorie, application et pratique avec R"
+  author: "Daniel Coulombe"
+  date: today
+  date-format: "MMMM YYYY"
+  language: fr
+#  repo-url: https://dcstats.org
+  downloads: [pdf, epub]
+  chapters:
+    - index.qmd
+    - chapters/01_introduction.qmd
+    - chapters/02_geometrie.qmd
+    - chapters/03_acs_theorie.qmd
+    - chapters/04_acs_interpretation.qmd
+    - chapters/05_acm_theorie.qmd
+    - chapters/06_acm_interpretation.qmd
+    - chapters/07_selection_axes.qmd
+    - chapters/07b_interpreter_dimensions.qmd
+    - chapters/08_applications.qmd
+    - chapters/09_syntaxe.qmd
+    - chapters/10_synthese.qmd
+  appendices:
+    - chapters/11_appendice_math.qmd
+
+format:
+  html:
+    theme:
+      light: flatly
+      dark: darkly
+    toc: true
+    toc-depth: 3
+    toc-title: "Contenu"
+    number-sections: true
+    number-depth: 3
+    code-fold: true
+    code-summary: "📋 Voir le code"
+    fig-align: center
+    fig-width: 7
+    fig-height: 5
+    highlight-style: github
+    lang: fr
+    link-external-newwindow: true
+    css: styles.css
+  pdf:
+    lang: fr
+    documentclass: scrbook
+    papersize: letter
+    geometry:
+      - top=2.5cm
+      - bottom=2.5cm
+      - left=3cm
+      - right=2cm
+    toc: true
+    number-sections: true
+    colorlinks: true
+    fig-align: center
+#  docx:
+#    toc: true
+#    number-sections: true
+#    highlight-style: github
+#    fig-align: center
+#    fig-width: 6
+#    fig-height: 4
+  epub:
+    toc: true
+    number-sections: true
+    fig-align: center
+    fig-width: 5
+    fig-height: 3.5
+
+execute:
+  echo: true
+  warning: false
+  message: false
+  cache: false
+  freeze: auto
+
+knitr:
+  opts_chunk:
+    results: hold
+    comment: ""
+    collapse: false

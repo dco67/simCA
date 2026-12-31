@@ -1,0 +1,79 @@
+# Préface {.unnumbered}
+
+**Application** : [shiny.dcstats.org/simCA](https://shiny.dcstats.org/simCA/){target="_blank"}
+
+```{r}
+#| include: false
+source("chapters/_setup.R")
+```
+
+Ce manuel accompagne l'application interactive **simCA — Analyse des Correspondances** disponible à [dcstats.org](https://dcstats.org). Il s'adresse aux étudiants de maîtrise et de doctorat en sciences sociales, psychologie, épidémiologie et disciplines connexes qui souhaitent maîtriser l'exploration visuelle des données catégorielles multidimensionnelles.
+
+## Pourquoi l'analyse des correspondances ?
+
+Les données catégorielles sont omniprésentes en sciences humaines : opinions politiques, confessions religieuses, niveaux d'instruction, régions géographiques, habitudes de consommation. Quand plusieurs variables catégorielles sont croisées, leur structure d'association est difficile à saisir par les seuls tableaux de chiffres.
+
+L'**analyse des correspondances** (AC) offre une solution élégante : elle projette simultanément les modalités de plusieurs variables dans un espace de faible dimension, où la proximité entre points traduit une association. C'est pour les données catégorielles ce que l'Analyse en Composantes Principales (ACP) est pour les données continues.
+
+## Deux variantes, un principe
+
+::: {style="display:flex;gap:1rem;margin:1rem 0;"}
+::: {style="flex:1;background:#f0f7ff;border-left:4px solid #185fa5;padding:0.8rem 1rem;border-radius:0 8px 8px 0;"}
+<span class="badge-acs">ACS</span> **Analyse des Correspondances Simple**
+
+Deux variables catégorielles, un tableau de contingence $I \times J$. Question centrale : comment les modalités des deux variables s'associent-elles ?
+:::
+::: {style="flex:1;background:#f8f0ff;border-left:4px solid #8e44ad;padding:0.8rem 1rem;border-radius:0 8px 8px 0;"}
+<span class="badge-acm">ACM</span> **Analyse des Correspondances Multiple**
+
+Plusieurs variables catégorielles, tableau individus × variables. Question centrale : quels profils de modalités co-existent dans la population ?
+:::
+:::
+
+## Organisation du manuel
+
+- **Chapitres 1–2** : fondements conceptuels et géométrie de l'AC
+- **Chapitres 3–4** : ACS — théorie et interprétation
+- **Chapitres 5–6** : ACM — théorie et interprétation
+- **Chapitre 7** : sélection du nombre d'axes
+- **Chapitre 8** : applications sur données réelles
+- **Chapitre 9** : syntaxe R, Stata, SPSS
+- **Chapitre 10** : exercices de synthèse
+- **Appendice** : fondements mathématiques (SVD, χ², décomposition)
+
+## L'application interactive
+
+::: {.callout-note icon=false}
+## 🖥️ Application simCA
+
+Chaque chapitre renvoie à des onglets spécifiques de l'application. Il est recommandé de travailler avec le manuel et l'application ouverts simultanément.
+
+👉 **[dcstats.org/simCA](https://dcstats.org)** — Application Analyse des Correspondances
+:::
+
+## Prérequis
+
+- Statistiques descriptives et inférentielles de base
+- Lecture d'un tableau de contingence et test du χ²
+- Notions élémentaires d'algèbre linéaire (vecteurs, matrices) — utile mais non indispensable
+
+## Tableau des notations {.unnumbered}
+
+| Symbole | Signification |
+|---------|---------------|
+| $n_{ij}$ | Effectif observé dans la cellule $(i,j)$ |
+| $N$ | Effectif total |
+| $f_{ij} = n_{ij}/N$ | Fréquence relative |
+| $f_{i\cdot}$, $f_{\cdot j}$ | Fréquences marginales |
+| $r_i$, $c_j$ | Profil-ligne $i$, profil-colonne $j$ |
+| $\bar{r}$, $\bar{c}$ | Profil moyen (profil de la marge) |
+| $\phi^2$ | Inertie totale ($= \chi^2/N$) |
+| $\lambda_k$ | $k$-ième valeur propre |
+| $F_{ik}$, $G_{jk}$ | Coordonnées principales lignes/colonnes, axe $k$ |
+| $\hat{F}_{ik}$, $\hat{G}_{jk}$ | Coordonnées standard lignes/colonnes, axe $k$ |
+| $ctr_{ik}$ | Contribution absolue de la ligne $i$ à l'axe $k$ |
+| $\cos^2_{ik}$ | Qualité de représentation (cos²) |
+| $Q$ | Nombre de variables (ACM) |
+| $K$ | Nombre total de modalités (ACM) |
+
+: Notations utilisées dans ce manuel {#tbl-notations}

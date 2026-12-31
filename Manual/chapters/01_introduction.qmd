@@ -1,0 +1,128 @@
+# Introduction {#sec-intro}
+
+```{r}
+#| label: setup
+#| include: false
+source("_setup.R")
+```
+
+## Le problème de la visualisation catégorielle
+
+Imaginez une enquête portant sur 500 répondants haïtiens, classés selon leur région d'origine (Ouest, Nord, Sud, Artibonite), leur niveau d'instruction (Primaire, Secondaire, Supérieur) et leur participation électorale (Oui, Non). Le tableau brut contient des dizaines de cellules. Quelle région est la plus associée à la participation ? Quel niveau d'instruction caractérise les abstentionnistes ? Les réponses se lisent difficilement dans un tableau de chiffres.
+
+L'**analyse des correspondances** transforme ce tableau en une carte : chaque modalité devient un point dans un espace à deux ou trois dimensions, où les associations apparaissent comme des proximités visuelles. C'est la méthode exploratoire par excellence pour les données catégorielles.
+
+## Une analogie avec l'ACP
+
+L'Analyse en Composantes Principales (ACP) prend un tableau individus × variables continues et le projette dans un espace de faible dimension qui résume la variance totale. L'AC fait de même pour les données catégorielles, en remplaçant la variance par l'**inertie du χ²**.
+
+```{r}
+#| label: tbl-analogie
+#| tbl-cap: "Parallèle entre l'ACP et l'AC"
+#| echo: false
+df_ana <- data.frame(
+  Critère     = c("Type de données","Tableau d'entrée","Mesure résumée",
+                   "Décomposition","Résultat","Interprétation"),
+  ACP         = c("Continues","Individus × Variables",
+                   "Variance","En valeurs propres",
+                   "Nuage d'individus + cercle des corrélations",
+                   "Directions de variance maximale"),
+  `AC Simple` = c("Catégorielles","Tableau I × J (contingence)",
+                   "Inertie du χ²","En valeurs propres (SVD)",
+                   "Nuage lignes + nuage colonnes",
+                   "Associations entre modalités"),
+  `AC Multiple`= c("Catégorielles","Individus × Variables catég.",
+                    "Inertie modifiée (Benzécri)","En valeurs propres (SVD)",
+                    "Nuage modalités + nuage individus",
+                    "Profils latents, gradients sociaux"),
+  check.names=FALSE)
+ca_kable(df_ana)
+```
+
+## Histoire et développements
+
+L'analyse des correspondances a été développée indépendamment dans plusieurs pays durant les années 1960–1970. En France, **Jean-Paul Benzécri** (1973) en a fait une méthode centrale de l'école française d'analyse des données, avec une philosophie résolument exploratoire : *"laissons les données parler"*. Au même moment, **Michael Greenacre** (1984) en a diffusé une version accessible à un public international, et **Hirschfeld** (1935) en avait esquissé les fondements dès les années 1930.
+
+Aujourd'hui, l'AC est utilisée dans des domaines aussi variés que :
+
+- **Sociologie** : analyse des goûts culturels (Bourdieu, *La Distinction*, 1979)
+- **Linguistique** : co-occurrences de mots dans des corpus
+- **Marketing** : positionnement de produits et de marques
+- **Épidémiologie** : profils de symptômes et de maladies
+- **Génétique** : analyse des séquences ADN
+
+## Quand utiliser l'AC ?
+
+::: {.callout-tip}
+## Critères d'utilisation
+
+**Utilisez l'ACS quand :**
+
+- Vous avez exactement **deux variables catégorielles** et un tableau de contingence
+- Vous voulez visualiser leur structure d'association
+- Le χ² est significatif (association existe)
+
+**Utilisez l'ACM quand :**
+
+- Vous avez **trois variables catégorielles ou plus**
+- Vous travaillez sur des données d'enquête avec plusieurs questions à choix multiples
+- Vous voulez identifier des **profils de répondants**
+
+**Ne pas utiliser quand :**
+
+- L'objectif est confirmatoire (tester une hypothèse précise) → modèles log-linéaires
+- La variable réponse est clairement identifiée → régression logistique
+- Les variables sont continues → ACP
+:::
+
+## Présentation de l'application simCA
+
+L'application **simCA** propose deux modes d'utilisation.
+
+**Mode simulé.** Vous contrôlez la structure du tableau (profils, association) et observez immédiatement l'effet sur la carte. Pour l'ACS, vous pouvez fixer les profils-lignes vous-même — ce qui permet de comprendre directement comment les positions sur la carte reflètent les profils.
+
+**Mode exemples réels.** Cinq jeux de données classiques sont disponibles en ACS, trois en ACM :
+
+```{r}
+#| label: tbl-exemples
+#| tbl-cap: "Exemples disponibles dans l'application simCA"
+#| echo: false
+ex_df <- data.frame(
+  Mode    = c(rep("ACS",5), rep("ACM",3)),
+  Exemple = c("HairEyeColor","Fumeurs × Département","Titanic",
+               "GSS Religion × Race","Élection Haïti 2011 (simulé)",
+               "Tea (habitudes de thé)","Profil socio-politique haïtien",
+               "Poison (intoxication alimentaire)"),
+  N       = c("592","193","2201","1993","~2500","300","500","55"),
+  Description = c(
+    "Couleurs de cheveux × yeux, 4 × 4 modalités",
+    "Statut tabagique selon le département, 5 × 5",
+    "Survie selon la classe sociale, 4 × 2",
+    "Confession × race, classique Agresti",
+    "Votes de 5 candidats dans 10 régions",
+    "18 variables sur les habitudes de consommation de thé",
+    "6 variables socio-démographiques et politiques",
+    "9 variables sur les symptômes et aliments consommés")
+)
+ca_kable(ex_df)
+```
+
+::: {.callout-note icon=false}
+## 🖥️ Application — Première exploration
+
+1. Ouvrez l'application à [dcstats.org/simCA](https://dcstats.org)
+2. Dans ⚙️ **Paramètres**, sélectionnez *ACS* + *Exemple réel* → **HairEyeColor**
+3. Cliquez **▶ Charger l'exemple** — l'analyse se lance automatiquement
+4. Consultez 📊 **Données** : examinez le tableau et les profils lignes
+5. Dans 📈 **Visualisations**, observez la carte : quelles modalités sont proches ?
+
+Ne cherchez pas encore à interpréter précisément — les chapitres suivants vous donneront tous les outils nécessaires.
+:::
+
+## Résumé
+
+- L'analyse des correspondances est la méthode exploratoire par excellence pour les **données catégorielles**.
+- Elle projette les modalités dans un espace de faible dimension où la **proximité traduit l'association**.
+- **L'ACS** traite deux variables (tableau de contingence) ; **l'ACM** en traite plusieurs (tableau individus × variables).
+- L'AC est exploratoire — elle génère des hypothèses plutôt qu'elle ne les teste. Pour les tests, utilisez les modèles log-linéaires.
+- La mesure centrale est l'**inertie du χ²** ($\phi^2 = \chi^2/N$), analogue à la variance pour les données continues.

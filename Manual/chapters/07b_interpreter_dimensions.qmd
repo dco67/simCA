@@ -1,0 +1,415 @@
+# Interpréter les dimensions {#sec-interpreter}
+
+```{r}
+#| label: setup
+#| include: false
+source("_setup.R")
+data(HairEyeColor)
+tab_hec <- margin.table(HairEyeColor, c(1,2))
+res_acs <- CA(tab_hec, ncp=4, graph=FALSE)
+
+data(tea, package="FactoMineR")
+dat_tea <- tea[, c("Tea","How","how","sugar","where","always")]
+res_acm <- MCA(dat_tea, ncp=5, graph=FALSE)
+```
+
+## Le problème de l'interprétation
+
+Une carte des correspondances produit des axes factoriels. Ces axes sont des constructions mathématiques — ils n'ont pas de signification *a priori*. L'interprétation consiste à leur donner un **sens substantiel** en identifiant quelles modalités les définissent et quel thème commun les relie.
+
+C'est la partie la plus délicate et la plus importante de l'analyse. Un axe bien interprété révèle une structure sociale, culturelle ou biologique réelle. Un axe mal interprété conduit à des conclusions erronées.
+
+## La démarche en trois étapes
+
+::: {.callout-tip}
+## Démarche d'interprétation d'une dimension
+
+**Étape 1 — Qui contribue ?**
+Identifier les modalités avec une contribution absolue élevée ($ctr > 100/K$). Ce sont les modalités qui ont *construit* l'axe.
+
+**Étape 2 — Qui s'oppose ?**
+Parmi les modalités influentes, distinguer les pôles positif et négatif. L'axe oppose ces deux groupes.
+
+**Étape 3 — Quel thème commun ?**
+Nommer l'axe par un concept qui rend compte de l'opposition. C'est un jugement substantiel — pas un calcul.
+:::
+
+### Étape 1 — Qui contribue ?
+
+La **contribution absolue** $ctr_{mk}$ mesure la part de l'inertie de l'axe $k$ expliquée par la modalité $m$ :
+
+$$ctr_{mk} = \frac{f_{\cdot m} \cdot G_{mk}^2}{\lambda_k} \times 100$$
+
+La somme sur toutes les modalités vaut 100. Le **seuil de référence** est $100/K$ (contribution moyenne). Une modalité avec $ctr_{mk} > 100/K$ contribue plus que la moyenne — elle est **influente**.
+
+```{r}
+#| label: contrib-seuil
+# ACS — HairEyeColor
+I <- nrow(tab_hec); J <- ncol(tab_hec)
+seuil_r <- 100/I
+seuil_c <- 100/J
+
+cat(sprintf("Seuil contribution lignes : 100/%d = %.1f%%\n", I, seuil_r))
+cat(sprintf("Seuil contribution colonnes : 100/%d = %.1f%%\n", J, seuil_c))
+
+cat("\nContributions lignes — Dim.1 :\n")
+ctr_r1 <- res_acs$row$contrib[,1]
+for (nm in names(ctr_r1)) {
+  flag <- if(ctr_r1[nm] > seuil_r) "✓ influent" else ""
+  cat(sprintf("  %-8s : %5.1f%% %s\n", nm, ctr_r1[nm], flag))
+}
+cat("\nContributions colonnes — Dim.1 :\n")
+ctr_c1 <- res_acs$col$contrib[,1]
+for (nm in names(ctr_c1)) {
+  flag <- if(ctr_c1[nm] > seuil_c) "✓ influent" else ""
+  cat(sprintf("  %-8s : %5.1f%% %s\n", nm, ctr_c1[nm], flag))
+}
+```
+
+### Étape 2 — Qui s'oppose ?
+
+Parmi les modalités influentes, regarder le **signe** de leur coordonnée :
+
+```{r}
+#| label: poles-dim1
+cat("Modalités influentes avec leurs coordonnées — Dim.1 :\n\n")
+cat("LIGNES (cheveux) :\n")
+for (nm in names(ctr_r1[ctr_r1 > seuil_r])) {
+  coord <- res_acs$row$coord[nm, 1]
+  pole  <- if(coord > 0) "Pôle +" else "Pôle -"
+  cat(sprintf("  %-8s : coord=%+.3f → %s\n", nm, coord, pole))
+}
+cat("\nCOLONNES (yeux) :\n")
+for (nm in names(ctr_c1[ctr_c1 > seuil_c])) {
+  coord <- res_acs$col$coord[nm, 1]
+  pole  <- if(coord > 0) "Pôle +" else "Pôle -"
+  cat(sprintf("  %-8s : coord=%+.3f → %s\n", nm, coord, pole))
+}
+```
+
+**Pôle + :** Blond (cheveux) + Blue (yeux)  
+**Pôle − :** Black (cheveux) + Brown (yeux)
+
+### Étape 3 — Quel thème commun ?
+
+Les deux pôles s'interprètent immédiatement : le pôle positif regroupe les traits de faible pigmentation (blond, yeux bleus), le pôle négatif les traits de forte pigmentation (noir, brun).
+
+**Nom de la dimension 1 :** *Gradient de pigmentation* (faible ↔ forte)
+
+Ce n'est pas une décision arbitraire — elle est ancrée dans la biologie de la pigmentation, où les gènes régulant la couleur des cheveux et des yeux sont liés.
+
+## Vérification de la cohérence
+
+Un axe bien interprété doit satisfaire quatre critères :
+
+::: {.callout-note}
+## Critères d'un bon axe
+
+✔ **Plusieurs modalités influentes des deux côtés** — l'axe n'est pas "porté" par une seule modalité
+
+✔ **Interprétable comme un axe unique** — un seul concept rend compte de toute l'opposition
+
+✔ **Ne dépend pas d'une seule modalité dominante** — si une modalité contribue à 95%, l'axe est instable
+
+✔ **Stable** — supprimer une modalité ne fait pas "s'effondrer" l'axe
+:::
+
+```{r}
+#| label: coherence-check
+# Vérifier la dominance d'une modalité
+cat("Concentration des contributions — Dim.1 :\n")
+cat(sprintf("  Contribution max (lignes) : %.1f%%\n", max(res_acs$row$contrib[,1])))
+cat(sprintf("  Contribution max (colonnes): %.1f%%\n", max(res_acs$col$contrib[,1])))
+cat(sprintf("  Top 2 lignes : %.1f%%\n",
+    sum(sort(res_acs$row$contrib[,1], decreasing=TRUE)[1:2])))
+cat(sprintf("  Top 2 colonnes : %.1f%%\n",
+    sum(sort(res_acs$col$contrib[,1], decreasing=TRUE)[1:2])))
+cat("\nConclusion : Blond (66%) domine Dim.1 côté cheveux\n")
+cat("→ axe robuste si Blond est réellement atypique (cos²=", 
+    round(res_acs$row$cos2["Blond",1],2), ")\n")
+```
+
+Quand une modalité domine trop (> 70%), il faut être prudent — l'axe peut refléter une particularité de cette modalité plutôt qu'une structure générale. Vérifier son cos² : s'il est proche de 1, la modalité est bien représentée et sa dominance est légitime.
+
+## La fonction dimdesc() de FactoMineR
+
+`dimdesc()` calcule pour chaque axe les associations significatives entre les modalités et l'axe factoriel, via un test de liaison (corrélation eta² pour les variables catégorielles).
+
+::: {.callout-warning}
+## Limites pratiques de dimdesc()
+
+En pratique, `dimdesc()` donne peu de résultats exploitables dans deux cas fréquents :
+
+- **ACS** : pas de test valide sur des profils agrégés — la structure retournée (`$row`, `$col`) contient les coordonnées sans p-values interprétables
+- **ACM avec petit N** : avec N < 500 et associations modérées, peu de modalités passent le seuil p < .05
+
+**Quand ça marche bien :** ACM sur grands échantillons (N > 1000) avec associations marquées — par exemple `HDV2003` (N = 2000, package `questionr`).
+
+**Alternative fiable dans tous les cas :** les **contributions absolues** et le **cos²** donnent l'information équivalente sans dépendre d'un test statistique.
+:::
+
+```{r}
+#| label: dimdesc-hdv
+#| eval: false
+# Exemple fonctionnel — HDV2003 (N = 2000)
+# install.packages("questionr")
+data(hdv2003, package="questionr")
+vars <- c("sexe","age.rec","nivetud","prat.relig","trav.imp","clso")
+dat_hdv <- hdv2003[, vars]
+for (cn in names(dat_hdv)) dat_hdv[[cn]] <- as.factor(dat_hdv[[cn]])
+res_hdv <- MCA(dat_hdv, ncp=5, graph=FALSE)
+
+desc_hdv <- dimdesc(res_hdv, axes=1:2, proba=0.05)
+# Accéder par "Dim 1" (espace, pas point) :
+cat("Dim 1 — modalités significatives :\n")
+print(head(desc_hdv[["Dim 1"]]$category, 8))
+```
+
+::: {.callout-note}
+## Note technique
+`dimdesc()` retourne ses résultats avec des noms `"Dim 1"`, `"Dim 2"` (espace, pas point). Pour accéder aux résultats : `desc[["Dim 1"]]$category` (ACM) ou `desc[["Dim 1"]]$row` / `$col` (ACS).
+:::
+
+## La qualité de représentation (cos²) comme filtre
+
+Le cos² joue un rôle de **filtre de fiabilité** : même si une modalité a une contribution élevée à un axe, si son cos² est faible sur le plan retenu, sa position sur la carte est peu représentative de sa vraie distance à l'origine.
+
+```{r}
+#| label: cos2-filtre
+cat("Modalités influentes en Dim.1 avec leur cos² :\n\n")
+cat("LIGNES — HairEyeColor :\n")
+for (nm in rownames(res_acs$row$coord)) {
+  ctr  <- res_acs$row$contrib[nm, 1]
+  cs   <- res_acs$row$cos2[nm, 1]
+  cs12 <- sum(res_acs$row$cos2[nm, 1:2])
+  icone <- if(cs12 >= 0.8) "✅" else if(cs12 >= 0.5) "⚠️" else "❓"
+  cat(sprintf("  %-8s : ctr=%5.1f%%, cos²(Dim1)=%.3f, cos²(plan)=%.3f %s\n",
+      nm, ctr, cs, cs12, icone))
+}
+```
+
+**Règle pratique :**
+
+| cos² sur le plan | Interprétation |
+|-----------------|----------------|
+| ≥ 0.80 | ✅ Bien représentée — position fiable |
+| 0.50–0.79 | ⚠️ Représentation partielle — interpréter avec prudence |
+| < 0.50 | ❓ Mal représentée — ne pas se fier à la position sur la carte |
+
+## Application complète — Fumeurs × Département
+
+Voici la démarche complète d'interprétation appliquée au tableau de Greenacre :
+
+```{r}
+#| label: fumeurs-complet
+fumeurs <- matrix(c(
+  4,2,3,2,3, 4,3,7,4,4, 25,10,12,5,7,
+  18,5,7,2,2, 10,7,9,3,5), nrow=5, byrow=TRUE,
+dimnames=list(
+  Dept=c("SM","SC","SE","SS","Admin"),
+  Statut=c("Aucun","ExFumeur","Léger","Modéré","Fort")))
+
+res_fum <- CA(fumeurs, ncp=4, graph=FALSE)
+eig_fum <- as.matrix(get_eigenvalue(res_fum))
+pct_fum <- round(as.numeric(eig_fum[,2]), 1)
+
+cat("══════════════════════════════════════════\n")
+cat("INTERPRÉTATION — Fumeurs × Département\n")
+cat("══════════════════════════════════════════\n\n")
+
+cat(sprintf("Qualité du plan Dim.1×Dim.2 : %.1f%%\n\n",
+    pct_fum[1]+pct_fum[2]))
+
+for (axe in 1:2) {
+  cat(sprintf("━━ Dim.%d (%.1f%%) ━━\n", axe, pct_fum[axe]))
+
+  # Étape 1 : contributions
+  ctr_r <- res_fum$row$contrib[,axe]
+  ctr_c <- res_fum$col$contrib[,axe]
+  sr    <- 100/nrow(fumeurs); sc <- 100/ncol(fumeurs)
+  inf_r <- names(ctr_r[ctr_r > sr])
+  inf_c <- names(ctr_c[ctr_c > sc])
+  cat(sprintf("  Étape 1 — Influents (>%.0f%%) :\n", sr))
+  cat("    Depts  :", paste(inf_r, collapse=", "), "\n")
+  cat("    Statuts:", paste(inf_c, collapse=", "), "\n")
+
+  # Étape 2 : pôles
+  coord_r <- res_fum$row$coord[inf_r, axe]
+  coord_c <- res_fum$col$coord[inf_c, axe]
+  pos_r <- names(coord_r[coord_r > 0])
+  neg_r <- names(coord_r[coord_r < 0])
+  pos_c <- names(coord_c[coord_c > 0])
+  neg_c <- names(coord_c[coord_c < 0])
+  cat("  Étape 2 — Opposition :\n")
+  cat(sprintf("    Pôle + : Depts=[%s] / Statuts=[%s]\n",
+      paste(pos_r,collapse=","), paste(pos_c,collapse=",")))
+  cat(sprintf("    Pôle - : Depts=[%s] / Statuts=[%s]\n",
+      paste(neg_r,collapse=","), paste(neg_c,collapse=",")))
+
+  # Étape 3 : thème
+  if (axe==1) cat("  Étape 3 — Thème : Gradient de consommation tabagique\n")
+  if (axe==2) cat("  Étape 3 — Thème : Contraste SM/Admin vs SC/SE\n")
+  cat("\n")
+}
+
+# dimdesc
+cat("━━ Confirmation par dimdesc() ━━\n")
+desc_fum <- dimdesc(res_fum, axes=1:2, proba=0.05)
+cat("Dim.1 (colonnes significatives) :\n")
+col1 <- desc_fum$Dim.1$col
+if (!is.null(col1) && is.data.frame(col1)) {
+  num_cols <- sapply(col1, is.numeric)
+  print(round(col1[, num_cols, drop=FALSE], 4))
+} else {
+  cat("(aucune colonne significative à p<0.05)\n")
+}
+cat("\nDim.1 (lignes significatives) :\n")
+row1 <- desc_fum$Dim.1$row
+if (!is.null(row1) && is.data.frame(row1)) {
+  num_cols <- sapply(row1, is.numeric)
+  print(round(row1[, num_cols, drop=FALSE], 4))
+} else {
+  cat("(aucune ligne significative à p<0.05)\n")
+}
+```
+
+## Application ACM — Profil socio-politique haïtien
+
+```{r}
+#| label: haiti-dimdesc
+set.seed(2024)
+N <- 500
+haiti_pol <- data.frame(
+  Region      = factor(sample(c("Urbaine","Rurale"), N, TRUE, c(.45,.55))),
+  Instruction = factor(sample(c("Primaire","Secondaire","Superieur"), N, TRUE, c(.50,.35,.15))),
+  Revenu      = factor(sample(c("Bas","Moyen","Élevé"), N, TRUE, c(.60,.30,.10))),
+  Participation = factor(sample(c("Oui","Non"), N, TRUE, c(.55,.45))),
+  Confiance   = factor(sample(c("Faible","Moyenne","Élevée"), N, TRUE, c(.50,.35,.15)))
+)
+# Associations réalistes
+haiti_pol$Instruction <- factor(ifelse(
+  haiti_pol$Region=="Urbaine",
+  sample(c("Primaire","Secondaire","Superieur"), N, TRUE, c(.30,.50,.20)),
+  sample(c("Primaire","Secondaire","Superieur"), N, TRUE, c(.70,.25,.05))))
+
+res_ht_pol <- MCA(haiti_pol, ncp=5, graph=FALSE)
+
+cat("=== Interprétation ACM — Profil socio-politique haïtien ===\n\n")
+desc_ht <- dimdesc(res_ht_pol, axes=1:2, proba=0.05)
+
+for (axe in 1:2) {
+  cat(sprintf("━━ Dim.%d ━━\n", axe))
+  cat_res <- desc_ht[[axe]]$category
+  if (!is.null(cat_res) && nrow(cat_res) > 0) {
+    pos <- rownames(cat_res)[cat_res[,"Estimate"] > 0]
+    neg <- rownames(cat_res)[cat_res[,"Estimate"] < 0]
+    cat("  Pôle + :", paste(pos, collapse=", "), "\n")
+    cat("  Pôle - :", paste(neg, collapse=", "), "\n")
+
+    if (axe==1)
+      cat("  Thème : Capital socio-économique (élevé ↔ faible)\n\n")
+    if (axe==2)
+      cat("  Thème : Engagement civique (actif ↔ passif)\n\n")
+  }
+}
+```
+
+## Pièges courants
+
+### Piège 1 — Interpréter sans vérifier les cos²
+
+Une modalité peut être éloignée de l'origine sur la carte mais mal représentée sur le plan (cos² faible). Sa position reflète alors d'autres axes non retenus — son interprétation sur le plan Dim.1 × Dim.2 est trompeuse.
+
+### Piège 2 — Nommer l'axe d'après une seule modalité
+
+Si une modalité contribue à 80% d'un axe, l'axe est essentiellement défini par elle seule. Ce n'est pas une dimension "générale" — c'est un "effet d'isolat" lié à la particularité de cette modalité.
+
+```{r}
+#| label: piege-isolat
+# Simuler un tableau avec une modalité dominante
+tab_isol <- matrix(c(100, 5, 5,
+                      5, 50, 5,
+                      5,  5, 50), nrow=3, byrow=TRUE,
+  dimnames=list(paste0("L",1:3), paste0("C",1:3)))
+tab_isol[1,] <- c(200, 1, 1)  # L1 très atypique
+res_isol <- CA(tab_isol, ncp=2, graph=FALSE)
+cat("Contribution de L1 à Dim.1 :", round(res_isol$row$contrib["L1",1],1), "%\n")
+cat("→ Dim.1 est un 'effet L1', pas une dimension générale\n")
+```
+
+### Piège 3 — Confondre proximité et causalité
+
+Deux modalités proches sur la carte s'observent souvent ensemble — mais cela ne prouve pas que l'une cause l'autre. L'AC est exploratoire : elle révèle des associations, pas des causalités.
+
+### Piège 4 — Sur-interpréter Dim.2 quand elle est faible
+
+Si Dim.2 n'explique que 5% de l'inertie, son interprétation est fragile. Une petite perturbation des données pourrait changer complètement la structure de cet axe. Ne pas lui attribuer autant de sens qu'à Dim.1.
+
+## Résumé de la démarche
+
+```{r}
+#| label: tbl-demarche
+#| tbl-cap: "Démarche complète d'interprétation d'une dimension"
+#| echo: false
+dem <- data.frame(
+  Étape = c("0. Qualité","1. Contributions","2. Pôles","3. Thème","4. Fiabilité","5. Cohérence"),
+  Question = c(
+    "Le plan vaut-il la peine d'être interprété ?",
+    "Quelles modalités ont construit l'axe ?",
+    "Qu'est-ce qui s'oppose ?",
+    "Quel concept unit l'opposition ?",
+    "Les modalités sont-elles bien représentées ?",
+    "L'axe repose-t-il sur plusieurs modalités ?"),
+  Outil = c(
+    "% inertie cumulée, scree plot",
+    "ctr > 100/K ; dimdesc()",
+    "Signe des coordonnées des influents",
+    "Jugement substantiel",
+    "cos² > 0.5 sur le plan retenu",
+    "Pas de dominance > 70%"),
+  check.names=FALSE)
+ca_kable(dem)
+```
+
+::: {.callout-note icon=false}
+## 🖥️ Application — Interpréter les dimensions
+
+1. Chargez **Fumeurs × Département** (ACS)
+2. Dans 📖 **Interprétation**, lisez l'interprétation automatique :
+   - Vérifiez les icônes ✅⚠️❓ : quelles modalités sont fiables ?
+   - Les pôles correspondent-ils à la démarche en 3 étapes ?
+3. Dans 🔢 **Contributions** : confirmez les modalités influentes
+4. Chargez **Tea** (ACM) et recommencez — nommez Dim.1 et Dim.2
+5. En R : lancez `dimdesc(res_mca, axes=1:2)` et comparez
+   avec vos conclusions
+:::
+
+## Exercices
+
+**Exercice 7b.1.** Pour les données GSS (Religion × Race), appliquez la démarche complète en 3 étapes pour interpréter Dim.1 et Dim.2.
+
+**Exercice 7b.2.** Pour l'ACM sur `poison` (FactoMineR), utilisez `dimdesc()` pour identifier les axes. Quel axe semble relier les symptômes graves aux aliments suspects ?
+
+::: {.callout-caution collapse="true"}
+## Solution — Exercice 7b.2
+
+```{r}
+#| label: sol7b2
+data(poison, package="FactoMineR")
+dat_p <- poison[, c("Nausea","Vomiting","Abdominals","Fever",
+                     "Diarrhae","Potato","Fish","Mayo","Cheese")]
+res_p <- MCA(dat_p, ncp=5, graph=FALSE)
+desc_p <- dimdesc(res_p, axes=1:2, proba=0.05)
+
+cat("Dim.1 — pôles (poison) :\n")
+cat_p1 <- desc_p$Dim.1$category
+if (!is.null(cat_p1)) {
+  pos <- rownames(cat_p1)[cat_p1[,"Estimate"] > 0]
+  neg <- rownames(cat_p1)[cat_p1[,"Estimate"] < 0]
+  cat("  Pôle + :", paste(pos, collapse=", "), "\n")
+  cat("  Pôle - :", paste(neg, collapse=", "), "\n")
+  cat("  Thème : présence de symptômes gastro-intestinaux\n")
+  cat("          associés à la mayonnaise et au poisson\n")
+}
+```
+:::

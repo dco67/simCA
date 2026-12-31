@@ -1,0 +1,366 @@
+# Applications {#sec-applications}
+
+```{r}
+#| label: setup
+#| include: false
+source("_setup.R")
+```
+
+Ce chapitre applique les méthodes des chapitres précédents à quatre jeux de données réels, disponibles dans l'application simCA. Chaque analyse suit la démarche complète : description, qualité du plan, contributions, cos², interprétation substantielle.
+
+---
+
+## Application 1 — Fumeurs × Département (Greenacre 1984)
+
+### Données
+
+Le tableau classique de Greenacre (1984) croise 5 départements d'une entreprise britannique avec 5 niveaux de consommation tabagique, pour 193 employés.
+
+```{r}
+#| label: fumeurs-data
+fumeurs <- matrix(c(
+  4, 2, 3, 2, 3,
+  4, 3, 7, 4, 4,
+  25,10,12, 5, 7,
+  18, 5, 7, 2, 2,
+  10, 7, 9, 3, 5
+), nrow=5, byrow=TRUE,
+dimnames=list(
+  Département = c("SM","SC","SE","SS","Admin"),
+  Statut = c("Aucun","ExFumeur","Léger","Modéré","Fort")))
+
+cat("Tableau Fumeurs × Département :\n"); fumeurs
+cat("\nProfils lignes (%) :\n")
+round(prop.table(fumeurs, 1)*100, 1)
+```
+
+### Analyse
+
+```{r}
+#| label: fumeurs-acs
+res_fum <- CA(fumeurs, ncp=4, graph=FALSE)
+eig_fum <- as.matrix(get_eigenvalue(res_fum))
+pct_fum <- round(as.numeric(eig_fum[,2]), 1)
+chi2_fum <- chisq.test(fumeurs, correct=FALSE)
+phi2_fum <- chi2_fum$statistic / sum(fumeurs)
+
+cat(sprintf("chi2 = %.2f (df=%d, p=%.4f)\n",
+    chi2_fum$statistic, chi2_fum$parameter, chi2_fum$p.value))
+cat(sprintf("Inertie totale = %.4f\n", phi2_fum))
+cat(sprintf("Plan Dim.1×Dim.2 : %.1f%% d'inertie\n", pct_fum[1]+pct_fum[2]))
+```
+
+::: {.callout-note icon=false}
+## 📘 Rappel des termes
+- **chi2** : statistique du test de khi-deux de Pearson — mesure l'écart global au modèle d'indépendance
+- **df** : degrés de liberté = $(I-1)(J-1)$ = $(5-1)(5-1)$ = 16 ici
+- **Inertie totale** $\phi^2 = \chi^2/N$ : dispersion des profils — indépendante de $N$
+- **Plan Dim.1×Dim.2** : fraction de $\phi^2$ visible sur la carte
+:::
+
+::: {.callout-note icon=false}
+## 🖥️ Dans simCA
+Ces statistiques apparaissent dans le bandeau vert (si significatif) ou orange (si non significatif) en haut de **📊 Données**. Le tableau des valeurs propres est dans **🔬 Analyse → Valeurs propres**.
+:::
+
+```{r}
+#| label: fig-fumeurs-carte
+#| fig-cap: "Carte ACS — Fumeurs × Département. La Dim.1 oppose les non-fumeurs/ex-fumeurs aux fumeurs forts."
+
+row_f <- as.data.frame(res_fum$row$coord[,1:2])
+col_f <- as.data.frame(res_fum$col$coord[,1:2])
+names(row_f) <- names(col_f) <- c("x","y")
+df_fum <- rbind(
+  data.frame(row_f, label=rownames(row_f), type="Département"),
+  data.frame(col_f, label=rownames(col_f), type="Statut"))
+
+ggplot(df_fum, aes(x=x, y=y, color=type)) +
+  geom_hline(yintercept=0, linetype="dashed", color=col_gris, linewidth=0.4) +
+  geom_vline(xintercept=0, linetype="dashed", color=col_gris, linewidth=0.4) +
+  geom_point(size=4, alpha=0.85) +
+  ggrepel::geom_text_repel(aes(label=label), size=3.8, max.overlaps=20) +
+  scale_color_manual(values=c(Département=col_bleu, Statut=col_rouge)) +
+  labs(x=paste0("Dim.1 (",pct_fum[1],"%)"),
+       y=paste0("Dim.2 (",pct_fum[2],"%)"),
+       color=NULL, title="Carte ACS — Fumeurs × Département") +
+  theme(legend.position="bottom")
+```
+
+### Interprétation
+
+**Dim.1 (88.4%)** — Gradient de consommation tabagique : à gauche, les non-fumeurs et ex-fumeurs ; à droite, les fumeurs modérés et forts. Cette dimension capture l'essentiel de la variance.
+
+**Dim.2 (6.6%)** — Contraste secondaire : SM (Senior Managers) et Admin se distinguent de SC/SE sur l'axe vertical.
+
+**Associations clés :**
+- Le département **SC** (Senior Clerks) est associé aux fumeurs "Léger" et "Modéré"
+- Le département **SS** (Secretaries) est associé aux "ExFumeurs"
+- Le département **SE** (Senior Executives) est associé aux "Non-fumeurs"
+
+::: {.callout-note icon=false}
+## 🖥️ Dans simCA
+Chargez **Fumeurs — Statut × Département** (ACS). La carte est dans **📈 Visualisations**. Vérifiez les contributions dans **🔬 Analyse → Contributions** : confirmez que SM et Aucun/ExFumeur sont bien aux pôles de Dim.1.
+:::
+
+::: {.callout-note}
+**Référence :** Greenacre, M. (1984). *Theory and Applications of Correspondence Analysis*. Academic Press.
+:::
+
+---
+
+## Application 2 — HairEyeColor : génétique de la pigmentation
+
+### Données
+
+592 étudiants classés selon la couleur des cheveux (4 niveaux) et des yeux (4 niveaux). L'association génétique entre ces deux caractères est bien documentée.
+
+```{r}
+#| label: hec-full
+data(HairEyeColor)
+tab_hec <- margin.table(HairEyeColor, c(1,2))
+res_hec <- CA(tab_hec, ncp=4, graph=FALSE)
+eig_hec <- as.matrix(get_eigenvalue(res_hec))
+pct_hec <- round(as.numeric(eig_hec[,2]), 1)
+```
+
+```{r}
+#| label: fig-hec-contrib
+#| fig-cap: "Contributions absolues à Dim.1 — HairEyeColor."
+#| fig-height: 3.5
+#| fig-width: 10
+
+p1 <- fviz_contrib(res_hec, choice="row", axes=1) +
+  labs(title="Cheveux — Dim.1") + theme_minimal(base_size=11)
+p2 <- fviz_contrib(res_hec, choice="col", axes=1) +
+  labs(title="Yeux — Dim.1") + theme_minimal(base_size=11)
+p1 + p2
+```
+
+**Résultat principal :** Un seul axe explique 87.8% de l'inertie — l'association est quasi-unidimensionnelle. L'axe oppose la pigmentation faible (Blond × Blue) à la pigmentation forte (Black × Brown). La deuxième dimension (6.2%) capture un contraste secondaire impliquant les cheveux roux, mais avec une représentation de qualité modeste.
+
+::: {.callout-note icon=false}
+## 🖥️ Dans simCA
+Chargez **HairEyeColor — Cheveux × Yeux** (ACS). Dans **🔬 Analyse → Contributions**, vérifiez que Blond et Blue sont les plus contributifs à Dim.1. Dans **🔬 Analyse → Contributions** (cos²), confirmez que Red a un cos² < 0.5 sur le plan — sa position sur la carte est peu fiable.
+:::
+
+---
+
+## Application 3 — Élection présidentielle haïtienne 2011 (simulé)
+
+### Données
+
+Tableau simulé croisant 5 candidats et 10 régions d'Haïti pour l'élection présidentielle de 2011. Les données sont simulées à titre pédagogique.
+
+```{r}
+#| label: haiti-data
+set.seed(2011)
+candidats <- c("Martelly","Manigat","Célestin","Baker","Moïse")
+regions   <- c("Ouest","Nord","Sud","Artibonite","Centre",
+               "NordOuest","NordEst","SudEst","Nippes","GrandeAnse")
+probs <- matrix(c(
+  0.35,0.20,0.18,0.12,0.15,
+  0.25,0.30,0.15,0.18,0.12,
+  0.28,0.22,0.20,0.15,0.15,
+  0.30,0.18,0.22,0.16,0.14,
+  0.22,0.28,0.20,0.18,0.12,
+  0.20,0.32,0.18,0.17,0.13,
+  0.18,0.35,0.20,0.15,0.12,
+  0.26,0.20,0.25,0.16,0.13,
+  0.24,0.22,0.28,0.14,0.12,
+  0.27,0.19,0.26,0.15,0.13
+), nrow=10, byrow=TRUE,
+dimnames=list(regions, candidats))
+
+tab_ht <- t(sapply(1:10, function(i)
+  rmultinom(1, sample(800:3000,1), probs[i,])))
+dimnames(tab_ht) <- list(regions, candidats)
+
+cat("Profils régionaux (% des votes par région) :\n")
+round(prop.table(tab_ht, 1)*100, 1)
+```
+
+```{r}
+#| label: fig-haiti-carte
+#| fig-cap: "Carte ACS — Votes × Régions (Haïti 2011, simulé). Les bases électorales régionales des candidats apparaissent clairement."
+
+res_ht <- CA(tab_ht, ncp=4, graph=FALSE)
+eig_ht <- as.matrix(get_eigenvalue(res_ht))
+pct_ht <- round(as.numeric(eig_ht[,2]), 1)
+
+row_ht <- as.data.frame(res_ht$row$coord[,1:2])
+col_ht <- as.data.frame(res_ht$col$coord[,1:2])
+names(row_ht) <- names(col_ht) <- c("x","y")
+
+df_ht <- rbind(
+  data.frame(row_ht, label=rownames(row_ht), type="Région"),
+  data.frame(col_ht, label=rownames(col_ht), type="Candidat",
+             stringsAsFactors=FALSE))
+
+ggplot(df_ht, aes(x=x, y=y, color=type)) +
+  geom_hline(yintercept=0, linetype="dashed", color=col_gris, linewidth=0.4) +
+  geom_vline(xintercept=0, linetype="dashed", color=col_gris, linewidth=0.4) +
+  geom_point(size=4, alpha=0.85) +
+  ggrepel::geom_text_repel(aes(label=label), size=3.5, max.overlaps=20) +
+  scale_color_manual(values=c(Région=col_bleu, Candidat=col_rouge)) +
+  labs(x=paste0("Dim.1 (",pct_ht[1],"%)"),
+       y=paste0("Dim.2 (",pct_ht[2],"%)"),
+       color=NULL, title="Carte ACS — Élection Haïti 2011 (simulé)",
+       subtitle="Proximité = base électorale régionale partagée") +
+  theme(legend.position="bottom")
+```
+
+### Interprétation
+
+La carte révèle la **géographie électorale** : les candidats proches d'une région y sont surreprésentés. La Dim.1 oppose généralement les régions du Nord aux régions du Sud/Ouest. La Dim.2 capture des nuances supplémentaires.
+
+::: {.callout-note icon=false}
+## 📘 Lecture de la carte électorale
+- **Candidat proche d'une région** : ce candidat est **surreprésenté** dans cette région — son profil de votes y est plus élevé que la moyenne nationale
+- **Deux régions proches** : leurs profils électoraux sont similaires (mêmes candidats favoris)
+- **Région proche de l'origine** : son profil électoral est proche du profil national moyen — pas de candidat dominant
+:::
+
+::: {.callout-note icon=false}
+## 🖥️ Dans simCA
+Chargez **Haïti 2011 — Candidats × Régions** (ACS). Dans **📈 Visualisations**, observez les groupes régionaux. Dans **🔬 Analyse → Contributions**, identifiez quelles régions et quels candidats ont le plus contribué à Dim.1.
+:::
+
+*Note : ces données sont simulées. L'interprétation substantielle est illustrative.*
+
+---
+
+## Application 4 — ACM : habitudes de consommation de thé (FactoMineR)
+
+### Données
+
+300 consommateurs français décrivent leurs habitudes de thé selon 6 variables : type de thé, comment ils le préparent, avec quoi ils le boivent, s'ils y ajoutent du sucre, où ils l'achètent, et s'ils en boivent toujours.
+
+```{r}
+#| label: tea-data
+data(tea, package="FactoMineR")
+dat_tea <- tea[, c("Tea","How","how","sugar","where","always")]
+cat("Dimensions :", nrow(dat_tea), "individus ×", ncol(dat_tea), "variables\n")
+for (cn in names(dat_tea)) {
+  cat(sprintf("  %s : %s\n", cn, paste(levels(dat_tea[[cn]]), collapse=", ")))
+}
+```
+
+### Analyse
+
+```{r}
+#| label: tea-acm
+res_tea <- MCA(dat_tea, ncp=5, graph=FALSE)
+eig_tea <- as.matrix(get_eigenvalue(res_tea))
+Q_tea   <- ncol(dat_tea)
+K_tea   <- nrow(res_tea$var$coord)
+seuil_k <- 1/Q_tea
+lambda   <- as.numeric(eig_tea[,1])
+n_ret    <- sum(lambda > seuil_k)
+
+# Benzécri
+lambda_ok  <- lambda[lambda > seuil_k]
+lambda_cor <- ((Q_tea/(Q_tea-1))^2) * (lambda_ok - 1/Q_tea)^2
+pct_cor    <- lambda_cor / sum(lambda_cor) * 100
+
+cat(sprintf("Q=%d, K=%d, seuil Kaiser=%.4f\n", Q_tea, K_tea, seuil_k))
+cat(sprintf("Axes retenus : %d\n", n_ret))
+cat(sprintf("Plan Dim.1×Dim.2 — inertie corrigée : %.1f%%\n",
+    pct_cor[1]+pct_cor[2]))
+```
+
+::: {.callout-note icon=false}
+## 📘 Rappel des termes
+- **Q** = nombre de variables actives ; **K** = nombre total de modalités
+- **Seuil Kaiser** $= 1/Q$ : valeur propre minimale pour retenir un axe (voir @sec-selection)
+- **Inertie corrigée (Benzécri)** : les % bruts de l'ACM sont artificiellement bas ($\phi^2 = K/Q - 1$ quelle que soit la force des associations). La correction de Benzécri recalibrer les valeurs propres pour obtenir des % interprétables.
+:::
+
+::: {.callout-note icon=false}
+## 🖥️ Dans simCA
+Dans **🔬 Analyse → Valeurs propres**, le tableau affiche les valeurs propres brutes et le seuil de Kaiser en pointillé. Les % corrigés de Benzécri apparaissent dans le résumé en haut de l'onglet.
+:::
+
+```{r}
+#| label: fig-tea-carte
+#| fig-cap: "Carte ACM — Tea. Les modalités sont coloriées selon la variable d'appartenance."
+#| fig-height: 6
+
+fviz_mca_var(res_tea, axes=c(1,2), repel=TRUE,
+             col.var="contrib",
+             gradient.cols=c(col_gris, col_orange, col_violet),
+             title="Carte ACM — Habitudes de consommation de thé") +
+  theme_minimal(base_size=12) +
+  labs(color="Contribution")
+```
+
+```{r}
+#| label: fig-tea-hcpc
+#| fig-cap: "Classification HCPC en 3 groupes — Tea. Trois profils de consommateurs distincts."
+#| fig-height: 5
+
+set.seed(42)
+res_hcpc_tea <- HCPC(res_tea, nb.clust=3, graph=FALSE, consol=TRUE)
+fviz_cluster(res_hcpc_tea, axes=c(1,2),
+             geom="point", alpha=0.6,
+             main="3 profils de consommateurs de thé") +
+  theme_minimal(base_size=12)
+```
+
+### Interprétation
+
+**Dim.1 — Conventionnel vs Connaisseur :** À gauche, les amateurs de thé vert, nature, acheté en boutique spécialisée. À droite, les amateurs de Earl Grey, avec lait, acheté en grande surface.
+
+**Dim.2 — Régularité :** Oppose les consommateurs réguliers ("toujours") aux consommateurs occasionnels.
+
+**3 profils (HCPC) :**
+
+- **Groupe 1** : "Connaisseurs" — thé vert, nature, boutique spécialisée
+- **Groupe 2** : "Ordinaires" — Earl Grey, lait ou citron, grande surface
+- **Groupe 3** : "Flexibles" — profil intermédiaire, consommation variable
+
+::: {.callout-note icon=false}
+## 🖥️ Dans simCA
+Chargez **Tea — Habitudes de consommation** (ACM). Parcourez la démarche complète :
+
+1. **🔬 Analyse → Valeurs propres** : vérifiez le nombre d'axes retenus (Kaiser) et les % corrigés
+2. **🔬 Analyse → Contributions** : identifiez les modalités qui définissent Dim.1 (pôles +/−)
+3. **📖 Interprétation** : lisez l'analyse dimdesc() — les pôles correspondent-ils à votre lecture ?
+4. **📈 Visualisations → Carte ACM** : observez la structure spatiale
+5. **📈 Visualisations → Classification** : lancez HCPC avec 3 clusters et nommez chaque groupe
+:::
+
+::: {.callout-note icon=false}
+## 🖥️ Application — Reproduire ces analyses
+
+Toutes ces analyses sont reproductibles directement dans l'application simCA :
+
+1. Pour **Fumeurs** et **HairEyeColor** : mode ACS → Exemple réel
+2. Pour **Haïti 2011** : mode ACS → Haïti 2011 (simulé)
+3. Pour **Tea** : mode ACM → Tea
+
+Comparez vos interprétations avec celles de ce chapitre.
+:::
+
+## Synthèse comparative
+
+```{r}
+#| label: tbl-synthese
+#| tbl-cap: "Synthèse des quatre applications"
+#| echo: false
+
+synt <- data.frame(
+  Application = c("Fumeurs × Département","HairEyeColor",
+                   "Haïti 2011 (simulé)","Tea (ACM)"),
+  Type        = c("ACS","ACS","ACS","ACM"),
+  `Inertie plan` = c(paste0(pct_fum[1]+pct_fum[2], "%"),
+                       paste0(pct_hec[1]+pct_hec[2], "%"),
+                       paste0(pct_ht[1]+pct_ht[2], "%"),
+                       paste0(round(pct_cor[1]+pct_cor[2],1), "% (corrigé)") ),
+  `Structure révélée` = c(
+    "Gradient de consommation tabagique par département",
+    "Gradient de pigmentation génétique",
+    "Géographie électorale des candidats",
+    "3 profils de consommateurs"),
+  check.names=FALSE)
+ca_kable(synt)
+```

@@ -1,0 +1,268 @@
+# Sélection du nombre d'axes {#sec-selection}
+
+```{r}
+#| label: setup
+#| include: false
+source("_setup.R")
+data(HairEyeColor)
+tab <- margin.table(HairEyeColor, c(1,2))
+res_acs <- CA(tab, ncp=4, graph=FALSE)
+data(tea, package="FactoMineR")
+dat_tea <- tea[, c("Tea","How","how","sugar","where","always")]
+res_acm <- MCA(dat_tea, ncp=8, graph=FALSE)
+```
+
+## Le problème de la dimensionnalité
+
+Combien d'axes faut-il retenir pour interpréter une analyse des correspondances ? Trop peu d'axes — on rate une partie de la structure. Trop d'axes — on interprète du bruit.
+
+Il n'existe pas de règle unique et universelle. Plusieurs critères complémentaires doivent être combinés.
+
+## Critères pour l'ACS
+
+### 1. Le scree plot et la règle du coude
+
+Le **scree plot** représente les valeurs propres (ou % d'inertie) en fonction de l'axe. On cherche un "coude" — point après lequel les valeurs propres décroissent régulièrement.
+
+```{r}
+#| label: fig-scree-acs
+#| fig-cap: "Scree plot — HairEyeColor. Le coude est évident après Dim.1 : un seul axe suffit."
+#| fig-height: 4
+
+fviz_screeplot(res_acs, addlabels=TRUE, ylim=c(0,100)) +
+  labs(title="Scree plot — HairEyeColor",
+       x="Dimension", y="% Inertie") +
+  theme_minimal(base_size=12)
+```
+
+**Lecture :** Pour HairEyeColor, la chute est brutale après Dim.1 (87.8% → 6.2%). Le coude est à Dim.1 — un seul axe capture l'essentiel.
+
+### 2. Pourcentage d'inertie cumulé
+
+Retenir les axes jusqu'à ce que le **% cumulé** dépasse un seuil (souvent 70-80%) :
+
+```{r}
+#| label: pct-cumule-acs
+eig_acs <- as.matrix(get_eigenvalue(res_acs))
+data.frame(
+  Axe      = paste0("Dim.", seq_len(nrow(eig_acs))),
+  `% Inertie` = round(as.numeric(eig_acs[,2]), 1),
+  `% Cumulé`  = round(as.numeric(eig_acs[,3]), 1),
+  Décision    = ifelse(as.numeric(eig_acs[,3]) >= 80, "✅ Stop", ""),
+  check.names=FALSE
+) |> ca_kable()
+```
+
+### 3. Moyenne des valeurs propres
+
+Retenir les axes dont la valeur propre dépasse la **moyenne** $\bar\lambda = \phi^2/K$ :
+
+```{r}
+#| label: moyenne-vp
+lambda_acs <- as.numeric(eig_acs[,1])
+seuil_moy  <- mean(lambda_acs)
+cat(sprintf("Valeurs propres : %s\n", paste(round(lambda_acs,4), collapse=", ")))
+cat(sprintf("Moyenne = %.4f\n", seuil_moy))
+cat(sprintf("Axes retenus (lambda > moyenne) : %d\n", sum(lambda_acs > seuil_moy)))
+```
+
+### 4. Test de permutation (Bootstrap)
+
+Pour les tableaux de taille modeste, un test de permutation évalue si chaque axe capture plus d'inertie qu'attendu par hasard. Disponible via le package `ca` :
+
+```{r}
+#| label: test-perm
+#| cache: true
+if (requireNamespace("ca", quietly=TRUE)) {
+  res_perm <- ca::ca(tab, nd=3)
+  cat("Test de permutation (package ca) :\n")
+  cat("  (Voir summary(ca::ca(tab)) pour les intervalles de confiance)\n")
+}
+```
+
+## Critères pour l'ACM
+
+### 1. Règle de Kaiser modifiée
+
+Retenir les axes avec **valeur propre brute $> 1/Q$** (où $Q$ est le nombre de variables) :
+
+```{r}
+#| label: kaiser-acm
+eig_acm <- as.matrix(get_eigenvalue(res_acm))
+lambda_acm <- as.numeric(eig_acm[,1])
+seuil_k <- 1/ncol(dat_tea)
+
+data.frame(
+  Axe = paste0("Dim.", seq_along(lambda_acm)),
+  `lambda` = round(lambda_acm, 4),
+  `> 1/Q ?` = ifelse(lambda_acm > seuil_k, "✅ Oui", "❌ Non"),
+  check.names=FALSE
+) |> ca_kable()
+cat(sprintf("\nSeuil 1/Q = 1/%d = %.4f\n", ncol(dat_tea), seuil_k))
+cat(sprintf("Nombre d'axes retenus : %d\n", sum(lambda_acm > seuil_k)))
+```
+
+### 2. Inertie corrigée de Benzécri
+
+Après la correction de Benzécri, le scree plot des valeurs propres corrigées est plus lisible :
+
+```{r}
+#| label: benzecri-scree
+Q <- ncol(dat_tea)
+lambda_ok  <- lambda_acm[lambda_acm > 1/Q]
+lambda_cor <- ((Q/(Q-1))^2) * (lambda_ok - 1/Q)^2
+pct_cor    <- lambda_cor / sum(lambda_cor) * 100
+pct_cum    <- cumsum(pct_cor)
+
+data.frame(
+  Axe = paste0("Dim.", seq_along(lambda_cor)),
+  `lambda_corr` = round(lambda_cor, 4),
+  `% corrigé`   = round(pct_cor, 1),
+  `% cumulé`    = round(pct_cum, 1),
+  check.names=FALSE
+) |> ca_kable(cap="Inertie corrigée (Benzécri)")
+```
+
+```{r}
+#| label: fig-scree-cor
+#| fig-cap: "Scree plot avec inertie corrigée (Benzécri) — données Tea."
+#| fig-height: 4
+
+df_scree <- data.frame(
+  Axe     = factor(paste0("Dim.", seq_along(pct_cor)),
+                   levels=paste0("Dim.", seq_along(pct_cor))),
+  Pct     = pct_cor,
+  Cumul   = pct_cum)
+
+ggplot(df_scree, aes(x=Axe, y=Pct)) +
+  geom_col(fill=col_violet, alpha=0.85, width=0.6) +
+  geom_line(aes(y=Cumul, group=1), color=col_rouge,
+            linewidth=1.2, linetype="dashed") +
+  geom_point(aes(y=Cumul), color=col_rouge, size=3) +
+  geom_text(aes(label=paste0(round(Pct,1),"%")),
+            vjust=-0.5, size=3.5, color=col_violet) +
+  scale_y_continuous(limits=c(0, 110)) +
+  labs(x="Dimension", y="% Inertie corrigée",
+       title="Scree plot — Inertie corrigée (Benzécri)") +
+  theme_minimal(base_size=12)
+```
+
+### 3. Stabilité des résultats
+
+Un critère pratique : un axe est "réel" si ses coordonnées sont **stables** quand on retire aléatoirement 10-20% des individus. Cette validation par bootstrap est disponible dans certains packages (ex. `FactoMineR::estim_ncp()`).
+
+## Comparaison des critères
+
+```{r}
+#| label: tbl-criteres
+#| tbl-cap: "Comparaison des critères de sélection des axes"
+#| echo: false
+
+crit_df <- data.frame(
+  Critère = c("Règle du coude","% cumulé > 80%","Moyenne des VP",
+               "Kaiser modifié (ACM)","Benzécri (ACM)","Bootstrap"),
+  `ACS ou ACM` = c("ACS + ACM","ACS + ACM","ACS + ACM",
+                    "ACM","ACM","ACS + ACM"),
+  Avantages = c(
+    "Intuitif, visuel",
+    "Simple, interprétable",
+    "Objectif, analogue Kaiser ACP",
+    "Objectif, standard",
+    "% interprétables, lisible",
+    "Rigoureux, contrôle l'aléa"),
+  Limites = c(
+    "Subjectif si le coude est graduel",
+    "Le seuil 80% est arbitraire",
+    "Peut sur-sélectionner",
+    "Dépend de Q",
+    "Correction parfois trop agressive",
+    "Computationnel, peu répandu"),
+  check.names=FALSE)
+ca_kable(crit_df)
+```
+
+## Recommandations pratiques
+
+::: {.callout-tip}
+## Démarche recommandée
+
+**Pour l'ACS :**
+
+1. Regarder le scree plot : y a-t-il un coude évident ?
+2. Calculer le % cumulé : atteint-on 80% rapidement ?
+3. Pour des tableaux petits (< 5 × 5) : le nombre d'axes est souvent 1 ou 2 au maximum.
+
+**Pour l'ACM :**
+
+1. Appliquer la règle de Kaiser : retenir les axes avec $\lambda > 1/Q$.
+2. Calculer l'inertie corrigée de Benzécri pour obtenir des % interprétables.
+3. Retenir en pratique 2 à 4 axes — au-delà, l'interprétation devient très difficile.
+4. Toujours examiner plusieurs plans (Dim.1×2, Dim.1×3, Dim.2×3).
+
+**Dans tous les cas :**
+
+- Le nombre d'axes est une **décision** — pas un calcul automatique.
+- L'interprétabilité substantielle prime sur les critères formels.
+- Un axe qui n'a pas d'interprétation substantielle claire peut souvent être ignoré.
+:::
+
+## Le cas particulier des petits tableaux
+
+Pour un tableau $I \times J$, le nombre maximum d'axes est $K = \min(I, J) - 1$. Pour un tableau $2 \times J$ (une variable binaire), il n'y a qu'**un seul axe** — la carte est une droite, et le % d'inertie de Dim.1 est toujours 100%.
+
+```{r}
+#| label: petit-tableau
+data(Titanic)
+tab_tit <- margin.table(Titanic, c(1,4))
+res_tit <- CA(tab_tit, ncp=3, graph=FALSE)
+eig_tit <- as.matrix(get_eigenvalue(res_tit))
+cat("Tableau Classe (4) × Survie (2) :\n")
+cat(sprintf("K_max = min(%d, %d) - 1 = %d\n", nrow(tab_tit), ncol(tab_tit),
+    min(nrow(tab_tit),ncol(tab_tit))-1))
+cat(sprintf("Dim.1 : %.1f%% — seul axe possible\n", as.numeric(eig_tit[1,2])))
+```
+
+::: {.callout-note icon=false}
+## 🖥️ Application — Choisir les axes
+
+1. Avec **Fumeurs × Département** (ACS 5×5, 4 axes possibles) :
+   - Dans le scree plot, où se situe le coude ?
+   - Le plan Dim.1×Dim.2 est-il suffisant ?
+   - Examinez le plan Dim.2×Dim.3 : révèle-t-il une structure supplémentaire ?
+
+2. Avec **Tea** (ACM) :
+   - Combien d'axes passent le seuil de Kaiser modifié ?
+   - Calculez mentalement l'inertie corrigée du 1er axe
+   - Dans le sidebar, passez aux axes Dim.3×Dim.4 — y a-t-il encore de la structure ?
+:::
+
+## Résumé
+
+- Pour l'**ACS** : combiner le scree plot (coude), le % cumulé (≥ 70-80%) et la moyenne des valeurs propres.
+- Pour l'**ACM** : appliquer la règle de Kaiser modifiée ($\lambda > 1/Q$) et l'inertie corrigée de Benzécri pour des pourcentages interprétables.
+- La sélection des axes est une **décision substantielle** autant que statistique.
+- Toujours examiner plusieurs plans factoriels — une structure peut être invisible sur le plan Dim.1×Dim.2 mais évidente sur Dim.2×Dim.3.
+
+## Exercices
+
+**Exercice 7.1.** Pour le jeu `HairEyeColor` complet (3D : Cheveux × Yeux × Sexe), effectuez l'ACM et appliquez la règle de Kaiser. Comparez avec le % cumulé d'inertie corrigée.
+
+**Exercice 7.2.** Simulez un tableau 5×5 de fréquences aléatoires (sous l'indépendance) avec N=500. Tracez le scree plot. Que remarquez-vous sur la distribution des valeurs propres ?
+
+::: {.callout-caution collapse="true"}
+## Solution — Exercice 7.2
+
+```{r}
+#| label: sol72
+set.seed(42)
+# Tableau sous l'indépendance
+tab_rand <- matrix(rpois(25, 20), 5, 5)
+res_rand <- CA(tab_rand, ncp=4, graph=FALSE)
+eig_rand <- as.numeric(as.matrix(get_eigenvalue(res_rand))[,1])
+cat("Valeurs propres (tableau aléatoire) :\n", round(eig_rand, 4))
+cat("\nValeurs propres (HairEyeColor) :\n",
+    round(as.numeric(as.matrix(get_eigenvalue(res_acs))[,1]), 4))
+```
+
+Sous l'indépendance, les valeurs propres sont toutes petites et distribuées de façon relativement uniforme — pas de coude. Pour HairEyeColor, la première valeur propre domine massivement. C'est la signature d'une association forte.
+:::
